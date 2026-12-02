@@ -60,6 +60,16 @@
     "category": "oppositions"
   },
   {
+    "uid": "opposition-uranus-2027-11-30@space-calendar",
+    "title": "🔭 Uranus at Opposition — Closest & Brightest",
+    "start": "2027-11-30",
+    "end": "2027-12-01",
+    "allDay": true,
+    "description": "Uranus reaches its closest point to Earth this year at around magnitude 5.7 — right at the limit of naked-eye detection from a truly dark site, but an easy binocular target. It appears as a steady blue-green point distinct from background stars (which twinkle; Uranus does not). A telescope at 100× or more reveals a small, pale aqua disk about 3.7 arcseconds across.\n\nUranus was the first planet discovered with a telescope — William Herschel spotted it in 1781, initially mistaking it for a comet. Opposition is the best time of year to find it.",
+    "url": "https://solarsystem.nasa.gov/planets/uranus/overview/",
+    "category": "oppositions"
+  },
+  {
     "uid": "opposition-neptune-2027-09-29@space-calendar",
     "title": "🔭 Neptune at Opposition — Closest & Brightest",
     "start": "2027-09-29",
