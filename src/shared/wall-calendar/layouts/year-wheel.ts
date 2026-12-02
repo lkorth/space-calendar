@@ -374,45 +374,70 @@ function corners(input: WheelInput): Shape[] {
   return shapes;
 }
 
-/** What each mark means: the mark, then a few words. Right-aligned at the bottom right. */
+/** What each mark means, in the order of the rings from the outside in: the mark, then a few
+ *  words. On the night wheel, the night ring is shown as one spoke cut open, its marks in the order
+ *  they come along it. Right-aligned at the bottom right. */
 function legend(ring: 'day' | 'night'): string[] {
   const heading = plain(11, 600, 0.24);
   const body = plain(11, 400, 0.1);
   const icon = 26;
   const lineHeight = 21;
+  const noteLineHeight = 16;
   type Draw = (x: number, y: number) => string;
+  type Row = { label: string; draw: Draw } | { note: string };
   const bars = (heights: number[], down: boolean): Draw => (x, y) =>
     heights.map((h, i) => polygon(
       ([[0, 0], [2, 0], [2, 1], [0, 1]] as const).map(([dx, dy]): Point => [
         x + 2 + i * 4 + dx, down ? y - 5 + dy * h : y + 5 - h + dy * h,
       ]),
     )).join('');
-  const rows: [string, Draw][] = [
-    ['MOON BRIGHTNESS', bars([3, 5, 8, 10, 8, 5], false)],
-    ['FULL MOON', (x, y) => circle(x + 13, y, 5)],
-    ['NEW MOON', (x, y) => annulus(x + 13, y, 4.5, 1.2)],
+  const block = (top: number, bottom: number): Draw => (x, y) =>
+    polygon([[x + 2, y + top], [x + 24, y + top], [x + 24, y + bottom], [x + 2, y + bottom]]);
+  const dots: Draw = (x, y) => dotsAlong([[x + 2, y], [x + 24, y]], 1.5, 3.4, false);
+  const days: Draw = (x, y) => thinQuad([x + 2, y - 5], [x + 25, y - 5], 1) +
+    [4, 4, 4, 4, 7, 4, 4, 4].map((h, i) => thinQuad([x + 2.5 + i * 3.2, y - 5], [x + 2.5 + i * 3.2, y - 5 + h], 1)).join('');
+  const events: Draw = (x, y) => strokePolyline([[x + 4, y - 6], [x + 4, y - 1], [x + 11, y + 4]], 1.4) +
+    polygon([[x + 14, y + 2], [x + 25, y + 2], [x + 25, y + 5], [x + 14, y + 5]]);
+  const intro = ['JAN 1 AT TOP, CLOCKWISE', 'RINGS FROM THE OUTSIDE IN'];
+  const rows: Row[] = [
+    ...intro.map((note) => ({ note })),
+    { label: 'DAYS', draw: days },
+    { label: 'MOON BRIGHTNESS', draw: bars([3, 5, 8, 10, 8, 5], false) },
+    { label: 'FULL MOON', draw: (x, y) => circle(x + 13, y, 5) },
+    { label: 'NEW MOON', draw: (x, y) => annulus(x + 13, y, 4.5, 1.2) },
     ...(ring === 'day'
-      ? ([['HOURS OF DAYLIGHT', (x, y) => polygon([[x + 2, y + 2], [x + 24, y - 5], [x + 24, y + 5], [x + 2, y + 5]])]] as [string, Draw][])
-      : ([
-          ['DAYLIGHT', (x, y) => polygon([[x + 2, y - 4], [x + 24, y - 4], [x + 24, y + 4], [x + 2, y + 4]])],
-          ['FULLY DARK BETWEEN', (x, y) => dotsAlong([[x + 2, y - 4], [x + 24, y - 4]], 1.5, 3.4, false) + dotsAlong([[x + 2, y + 4], [x + 24, y + 4]], 1.5, 3.4, false)],
-          ['MIDNIGHT', (x, y) => thinQuad([x + 2, y], [x + 12, y], 1.2) + thinQuad([x + 15, y], [x + 25, y], 1.2)],
-          ['MOON IS UP', (x, y) => [5, 10, 15, 20].map((dx) => thinQuad([x + dx, y - 5], [x + dx, y + 5], 1.3)).join('')],
-        ] as [string, Draw][])),
-    ['MILKY WAY NIGHTS', bars([5, 7, 9, 9, 7, 5], true)],
+      ? [{ label: 'HOURS OF DAYLIGHT', draw: (x: number, y: number) => polygon([[x + 2, y + 2], [x + 24, y - 5], [x + 24, y + 5], [x + 2, y + 5]]) }]
+      : [
+          { note: 'NIGHTS: EVENING INSIDE, MORNING OUTSIDE' },
+          { label: 'DAY FROM SUNRISE', draw: block(-6, 1) },
+          { label: 'FIRST LIGHT', draw: dots },
+          { label: 'MIDNIGHT', draw: (x: number, y: number) => thinQuad([x + 2, y], [x + 12, y], 1.2) + thinQuad([x + 15, y], [x + 25, y], 1.2) },
+          { label: 'FULLY DARK', draw: dots },
+          { label: 'DAY UNTIL SUNSET', draw: block(-1, 6) },
+          { label: 'MOON IS UP', draw: (x: number, y: number) => [5, 10, 15, 20].map((dx) => thinQuad([x + dx, y - 5], [x + dx, y + 5], 1.3)).join('') },
+        ]),
+    { label: 'MILKY WAY NIGHTS', draw: bars([5, 7, 9, 9, 7, 5], true) },
+    { label: 'EVENTS', draw: events },
   ];
-  const widest = Math.max(...rows.map(([label]) => textWidth(label, body)));
-  const left = PAGE_RIGHT - widest - icon - 8;
-  const notes = ['JAN 1 AT TOP, CLOCKWISE', ...(ring === 'night' ? ['DUSK INSIDE, DAWN OUTSIDE'] : [])];
-  const top = PAGE_BOTTOM - (rows.length + notes.length) * lineHeight;
-  const out = [textPath('HOW TO READ IT', [left, top], heading)];
-  notes.forEach((note, i) => {
-    out.push(textPath(note, [left, top + lineHeight * (i + 1) - 2], fitStyle(note, body, PAGE_RIGHT - left)));
-  });
-  rows.forEach(([label, draw], i) => {
-    const y = top + lineHeight * (i + 1 + notes.length) - 6;
-    out.push(draw(left, y), textPath(label, [left + icon + 8, y], body, { align: 'middle' }));
-  });
+  const width = Math.max(
+    ...rows.map((row) => ('label' in row ? icon + 8 + textWidth(row.label, body) : 0)),
+    ...intro.map((note) => textWidth(note, body)),
+  );
+  const left = PAGE_RIGHT - width;
+  const lines = (row: Row) => ('note' in row ? wrapText(row.note, body, () => width) : [row.label]);
+  const height = rows.reduce((sum, row) => sum + lineHeight + (lines(row).length - 1) * noteLineHeight, 0);
+  const top = PAGE_BOTTOM - height;
+  const out = [textPath('KEY', [left, top], heading)];
+  let y = top;
+  for (const row of rows) {
+    if ('note' in row) {
+      lines(row).forEach((line, i) => out.push(textPath(line, [left, y + lineHeight - 2 + i * noteLineHeight], body)));
+      y += lineHeight + (lines(row).length - 1) * noteLineHeight;
+    } else {
+      y += lineHeight;
+      out.push(row.draw(left, y - 6) + textPath(row.label, [left + icon + 8, y - 6], body, { align: 'middle' }));
+    }
+  }
   return out;
 }
 

@@ -15,7 +15,7 @@ exports[`day wheel: layers match their snapshot 1`] = `
   "labels: 36 shapes, 3d2ab590f7a6",
   "sun: 18 shapes, d7f00d2c9921",
   "title: 3 shapes, 43f459f67c9b",
-  "legend: 12 shapes, 68e94ae45bc4",
+  "legend: 10 shapes, e13c9c9e5d76",
   "qr: 2 shapes, 772b5a9110ec",
 ]
 `;
@@ -54,7 +54,7 @@ exports[`night wheel: layers match their snapshot 1`] = `
   "labels: 36 shapes, 3d2ab590f7a6",
   "sun: 18 shapes, d7f00d2c9921",
   "title: 3 shapes, 43f459f67c9b",
-  "legend: 19 shapes, bff430977c41",
+  "legend: 17 shapes, b83c5592d52e",
   "qr: 2 shapes, 772b5a9110ec",
 ]
 `;
