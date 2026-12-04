@@ -63,6 +63,11 @@ describe('solid outlines', () => {
     expect(pathArea(strokePolyline([[0, 0], [10, 0], [10, 10]], 2))).toBeCloseTo(40, 0);
     expect(pathArea(capsule([0, 0], [10, 0], 2))).toBeCloseTo(20 + Math.PI, 0);
   });
+
+  it('does not emit NaN for degenerate zero-length segments', () => {
+    expect(strokePolyline([[10, 10], [10, 10]], 2)).not.toContain('NaN');
+    expect(capsule([10, 10], [10, 10], 2)).not.toContain('NaN');
+  });
 });
 
 describe('dotsAlong', () => {

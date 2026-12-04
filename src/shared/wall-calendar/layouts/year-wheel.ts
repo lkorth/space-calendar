@@ -188,8 +188,9 @@ function dayRing(
     if (day === undefined) return;
     const i = dayIndex(day);
     const label = `${title} · ${formatLength(hours)}`;
-    // On the band only if it is thick enough there to hold the text; otherwise above it.
+    // On the band if it is thick enough to hold the text (or would otherwise collide with the moon ring).
     if (title === 'LONGEST DAY' && outer[i]! >= 335) cutout = tangent(label, 318, theta(i), style, turn);
+    else if (title === 'LONGEST DAY' && outer[i]! >= 315) cutout = tangent(label, outer[i]! - 22, theta(i), style, turn);
     else shapes.push({ layer: 'day-labels', d: tangent(label, outer[i]! + 14, theta(i), style, turn) });
   };
   place('LONGEST DAY', longestDay, max, text(11, 600, 1.6));

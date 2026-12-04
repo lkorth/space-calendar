@@ -79,6 +79,8 @@ export class LocalClock {
 
   /** "3 AM", to the nearest hour */
   nearestHour(ms: number): string {
-    return this.time(Math.round((ms + this.offset(ms)) / HOUR_MS) * HOUR_MS - this.offset(ms)).replace(':00', '');
+    const hours = Math.round((ms + this.offset(ms)) / HOUR_MS);
+    const hour = ((hours % 24) + 24) % 24;
+    return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
   }
 }

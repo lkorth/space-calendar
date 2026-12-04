@@ -86,17 +86,23 @@ export function radialBar(
 
 /** A polyline drawn `width` wide with butt ends and mitered corners. */
 export function strokePolyline(points: readonly Point[], width: number): string {
+  const unique: Point[] = [];
+  for (const p of points) {
+    const prev = unique.at(-1);
+    if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > 1e-9) unique.push(p);
+  }
+  if (unique.length < 2) return '';
   const h = width / 2;
   const left: Point[] = [];
   const right: Point[] = [];
   const normals: Point[] = [];
-  for (let i = 0; i < points.length - 1; i++) {
-    const [x0, y0] = points[i]!;
-    const [x1, y1] = points[i + 1]!;
+  for (let i = 0; i < unique.length - 1; i++) {
+    const [x0, y0] = unique[i]!;
+    const [x1, y1] = unique[i + 1]!;
     const len = Math.hypot(x1 - x0, y1 - y0);
     normals.push([(y1 - y0) / len, -(x1 - x0) / len]);
   }
-  points.forEach(([x, y], i) => {
+  unique.forEach(([x, y], i) => {
     const a = normals[Math.max(0, i - 1)]!;
     const b = normals[Math.min(normals.length - 1, i)]!;
     const mx = a[0] + b[0];
@@ -118,6 +124,7 @@ export function thinQuad(p0: Point, p1: Point, width: number): string {
 export function capsule(p0: Point, p1: Point, width: number): string {
   const r = width / 2;
   const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+  if (len < 1e-9) return circle(p0[0], p0[1], r);
   const nx = ((p1[1] - p0[1]) / len) * r;
   const ny = (-(p1[0] - p0[0]) / len) * r;
   const arc = `A${num(r)} ${num(r)} 0 0 1 `;

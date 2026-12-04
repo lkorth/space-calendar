@@ -27,6 +27,14 @@ describe('LocalClock', () => {
     expect(clock.nearestHour(Date.UTC(2027, 7, 17, 7, 14))).toBe('9 AM');
     expect(formatDay(Date.UTC(2027, 11, 3))).toBe('DEC 3');
   });
+
+  it('rounds to a whole hour across a 30-minute DST transition (Australia/Lord_Howe)', () => {
+    // nearestHour rounds wall time, subtracts offset(ms), then re-applies offset(roundedMs)
+    // in time(). Across Lord Howe's 30-minute DST shift this formats "1:30 AM" instead of a whole hour.
+    const lordHowe = new LocalClock('Australia/Lord_Howe');
+    expect(lordHowe.nearestHour(Date.UTC(2027, 3, 3, 14, 45))).toMatch(/^\d{1,2} [AP]M$/);
+    expect(lordHowe.nearestHour(Date.UTC(2027, 9, 2, 15, 15))).toMatch(/^\d{1,2} [AP]M$/);
+  });
 });
 
 describe('fullMoonName', () => {
@@ -114,5 +122,31 @@ describe('readYearEvents', () => {
     expect([luxor.visible, luxor.type]).toEqual([true, 'Total']);
     const madrid = read(solar).eclipses[1]!;
     expect([madrid.visible, madrid.type, formatDay(madrid.day)]).toEqual([true, 'Partial', 'AUG 2']);
+  });
+
+  it('detects central annularity even when greatest eclipse falls between 5-minute samples', () => {
+    // Accra (5.56°N, 0.19°W) is inside the 2027-02-06 annular path (true min separation 0.0143°
+    // at 17:52:30 UTC), but the coarse 5-minute grid samples 17:50 (0.0238°) and 17:55 (0.0247°)
+    // and misclassifies it as Partial.
+    const annular = [event('eclipses-solar', 's1', '🌑 Annular Solar Eclipse', '2027-02-06')];
+    const accra = read(annular, { lat: 5.56, lon: -0.19 }, new LocalClock('Africa/Accra')).eclipses[0]!;
+    expect([accra.visible, accra.type]).toEqual([true, 'Annular']);
+  });
+
+  it('keeps an eclipse that is still under way as the Sun sets', () => {
+    // At 76°S 150°W the 2026-02-17 eclipse is closest just after sunset. The search must stop
+    // at the horizon rather than refine to a moment when the Sun is already down.
+    const annular = [event('eclipses-solar', 's1', '🌑 Annular Solar Eclipse', '2026-02-17')];
+    const found = read(annular, { lat: -76, lon: -150 }, new LocalClock('UTC'), 2026).eclipses[0]!;
+    expect([found.visible, found.type]).toEqual([true, 'Partial']);
+  });
+
+  it('does not misclassify an unnamed Full Moon as a New Moon', () => {
+    // fullMoonName('🌕 Full Moon') returns '' (falsy), so readYearEvents pushes it into newMoons.
+    const { fullMoons, newMoons } = read([
+      event('moon-phases', 'a', '🌕 Full Moon', '2027-01-22T12:17:00.000Z'),
+    ]);
+    expect(fullMoons).toHaveLength(1);
+    expect(newMoons).toHaveLength(0);
   });
 });

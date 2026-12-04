@@ -90,3 +90,45 @@ describe('milkyWay', () => {
     expect(decemberHours).toEqual([]);
   });
 });
+
+describe('polar and antimeridian edge cases', () => {
+  it('keeps consecutive solar noons ~24h apart and sunset <= sunrise near the antimeridian', () => {
+    // When local noon sits on the ±π hourAngle branch cut, solarNoon jumps by ±24h
+    // as the Equation of Time crosses zero, producing 48h/0h noon gaps and sunrise < sunset.
+    for (const [place, tz] of [
+      [{ lat: 0, lon: 180 }, 'UTC'],
+      [{ lat: -90, lon: 0 }, 'Antarctica/McMurdo'],
+    ] as const) {
+      const zone = new LocalClock(tz);
+      const suns = sunDays(days, zone, place);
+      for (let i = 0; i < days.length; i++) {
+        const diffHours = (suns[i + 1]!.noon - suns[i]!.noon) / 3_600_000;
+        expect(diffHours, `${tz} day ${i}`).toBeGreaterThan(23);
+        expect(diffHours, `${tz} day ${i}`).toBeLessThan(25);
+      }
+      const all = nights(days, suns, zone, place);
+      for (let i = 0; i < all.length; i++) {
+        expect(all[i]!.sunrise, `${tz} day ${i}`).toBeGreaterThanOrEqual(all[i]!.sunset - 0.01);
+      }
+    }
+  });
+
+  it('preserves sunset and astronomical darkness on polar transition days', () => {
+    // sunCrossing discards both rise and set if either side does not cross the altitude.
+    // At Tromsø (69.6°N, 18.9°E):
+    // - On 2027-03-25 the Sun reaches -18.39° (real astronomical darkness), yet dusk/dawn are null.
+    // - On 2027-07-25 the Sun sets below -0.833°, yet sunCrossing reports 'above' (24h daylight).
+    const tromso = { lat: 69.6, lon: 18.9 };
+    const oslo = new LocalClock('Europe/Oslo');
+    const suns = sunDays(days, oslo, tromso);
+    const all = nights(days, suns, oslo, tromso);
+    const idx = (m: number, d: number) => days.indexOf(Date.UTC(2027, m - 1, d));
+
+    const mar25 = all[idx(3, 25)]!;
+    expect(mar25.dusk).not.toBeNull();
+    expect(mar25.dawn).not.toBeNull();
+
+    const jul25 = suns[idx(7, 25)]!;
+    expect(jul25.sun).not.toBe('above');
+  });
+});

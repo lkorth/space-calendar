@@ -145,22 +145,36 @@ export function solarNoon(ms: number, lon: number): number {
 export function sunCrossing(noon: number, place: Place, alt: number): Crossing {
   const phi = place.lat * RAD;
   const solve = (side: 1 | -1): number | 'above' | 'below' => {
-    let t = noon;
-    for (let i = 0; i < 5; i++) {
+    let t = noon + side * 6 * HOUR_MS;
+    for (let i = 0; i < 6; i++) {
       const sun = sunPosition(t);
       const cosH =
         (Math.sin(alt * RAD) - Math.sin(phi) * Math.sin(sun.dec)) / (Math.cos(phi) * Math.cos(sun.dec));
-      if (cosH > 1) return 'below';
-      if (cosH < -1) return 'above';
+      if (cosH > 1) {
+        if (i === 0) {
+          t = noon;
+          continue;
+        }
+        return 'below';
+      }
+      if (cosH < -1) {
+        if (i === 0) {
+          t = noon + side * 12 * HOUR_MS;
+          continue;
+        }
+        return 'above';
+      }
       t = noon + (side * Math.acos(cosH)) / SUN_RATE;
     }
     return t;
   };
   const rise = solve(-1);
   const set = solve(1);
-  if (typeof rise === 'string') return rise;
-  if (typeof set === 'string') return set;
-  return { rise, set };
+  if (typeof rise === 'string' && typeof set === 'string') return rise;
+  return {
+    rise: typeof rise === 'number' ? rise : rise === 'above' ? noon - 12 * HOUR_MS : noon,
+    set: typeof set === 'number' ? set : set === 'above' ? noon + 12 * HOUR_MS : noon,
+  };
 }
 
 /** The spans between `from` and `to` when the Moon is above the horizon. */

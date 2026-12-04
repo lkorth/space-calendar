@@ -180,6 +180,24 @@ describe('year wheel', () => {
     }
   });
 
+  it('keeps LONGEST DAY label clear of the moon ring at tropical latitudes (~8°)', () => {
+    // At lat ≈ 6.9°–8.1°, outer[longestDay] lands just below 335, placing the tangent label
+    // outside the daylight band at r = outer + 14 where its ends reach r ≈ 362 and collide
+    // with the moon circles (r = 352..364).
+    const shapes = yearWheel({ ...madrid, lat: 8, lon: 98.4, tz: 'Asia/Bangkok', place: 'PHUKET', ring: 'day' });
+    const dayLabelRadii = shapes
+      .filter((x) => x.layer === 'day-labels' && x.d)
+      .flatMap((x) => contours(x.d).flat())
+      .map(([x, y]) => Math.hypot(x - WHEEL_CENTER[0], y - WHEEL_CENTER[1]) / 1.04);
+    const moonMinRadius = Math.min(
+      ...shapes
+        .filter((x) => (x.layer === 'full-moons' || x.layer === 'new-moons') && x.d)
+        .flatMap((x) => contours(x.d).flat())
+        .map(([x, y]) => Math.hypot(x - WHEEL_CENTER[0], y - WHEEL_CENTER[1]) / 1.04),
+    );
+    expect(Math.max(...dayLabelRadii)).toBeLessThan(moonMinRadius);
+  });
+
   it('keeps Milky Way bars clear of the labels, however long the nights', () => {
     for (const where of [madrid, { ...madrid, lat: -34, lon: 151, tz: 'Australia/Sydney' }, { ...madrid, lat: -30, lon: -70, tz: 'America/Santiago' }]) {
       const bars = yearWheel({ ...where, ring: 'day' }).find((x) => x.layer === 'milky-way' && contours(x.d).length > 2)!;

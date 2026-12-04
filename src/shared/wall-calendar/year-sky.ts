@@ -29,16 +29,23 @@ export interface SunDay {
 
 /** One more day than asked for, because the last night ends the morning after. */
 export function sunDays(days: readonly number[], clock: LocalClock, place: Place): SunDay[] {
-  return [...days, days.at(-1)! + DAY_MS].map((day) => {
-    const noon = solarNoon(clock.at(day, 12), place.lon);
+  const allDays = [...days, days.at(-1)! + DAY_MS];
+  const result: SunDay[] = [];
+  let prevNoon: number | null = null;
+  for (const day of allDays) {
+    // Seed each day's solarNoon from prevNoon + 24h so places where local noon lies near
+    // the ±π hourAngle branch cut never jump by ±24h when the Equation of Time crosses zero.
+    const noon = solarNoon(prevNoon === null ? clock.at(day, 12) : prevNoon + DAY_MS, place.lon);
+    prevNoon = noon;
     const sun = sunCrossing(noon, place, RISE_SET_ALT);
-    return {
+    result.push({
       noon,
       sun,
       dark: sunCrossing(noon, place, ASTRONOMICAL_DARK_ALT),
       length: sun === 'above' ? 24 : sun === 'below' ? 0 : (sun.set - sun.rise) / HOUR_MS,
-    };
-  });
+    });
+  }
+  return result;
 }
 
 /** One night in clock hours after midnight of the date it begins on. */
