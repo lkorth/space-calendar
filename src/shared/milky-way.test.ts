@@ -73,6 +73,12 @@ describe('overlapHours', () => {
     // 10–14 and 12–16 → overlap 12–14 = 2h
     expect(overlapHours(10, 14, 12, 16)).toBeCloseTo(2, 1);
   });
+
+  it('returns 0 when either window is zero-length (start === end)', () => {
+    // inWindow treats s === e as h >= s || h < s (always true = 24h) instead of empty.
+    expect(overlapHours(12, 12, 0, 6)).toBe(0);
+    expect(overlapHours(12, 12, 12, 12)).toBe(0);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -148,6 +154,57 @@ describe('milkyWayWindowForNight', () => {
     expect(start.getTime()).toBeLessThan(end.getTime());
     // Window should be on or after the given date
     expect(start.getTime()).toBeGreaterThanOrEqual(date.getTime());
+  });
+
+  it('returns null during southern summer white nights when the Sun never reaches -18°', () => {
+    // Ushuaia (-54.8°, -68.3°) on Dec 21 has zero astronomical darkness (Sun stays above -11.8°).
+    // hourAngleAtAlt(-18, ...) returns 12 (always above), which makes darkStart === darkEnd
+    // and inWindow() treat all 24h as dark — scheduling an afternoon viewing window.
+    const decSolstice = new Date('2027-12-21T00:00:00Z');
+    expect(milkyWayWindowForNight(decSolstice, -54.8, -68.3)).toBeNull();
+  });
+
+  it('returns a viewing window during 24h polar astronomical night near new moon', () => {
+    // At -88° in June, the Sun stays below -18° all day (cosHA > 1 -> sunHW === null)
+    // and the galactic core is circumpolar above 25°. Line 141 misidentifies cosHA > 1
+    // as midnight sun and returns null.
+    const juneNewMoon = new Date('2027-06-05T00:00:00Z');
+    const result = milkyWayWindowForNight(juneNewMoon, -88, 0);
+    expect(result).not.toBeNull();
+    expect(result!.hours).toBeGreaterThan(1);
+  });
+
+  it('does not drop random nights when the galactic core is circumpolar (coreHW === 12)', () => {
+    // Floating-point 1-ULP mismatch between ((coreTransit - 12) % 24 + 24) % 24 and
+    // ((coreTransit + 12) % 24 + 24) % 24 makes coreRise < coreSet and inWindow() false all day.
+    const result = milkyWayWindowForNight(new Date('2027-06-03T00:00:00Z'), -80, 0);
+    expect(result).not.toBeNull();
+    expect(result!.hours).toBeGreaterThan(10);
+  });
+
+  it('does not merge disconnected qualifying segments across a non-qualifying gap', () => {
+    // At -85° on 2027-06-11 (24h polar night, circumpolar core), the Moon rises and sets
+    // mid-window, splitting the scan into two separate qualifying segments. Tracking only
+    // firstSample..lastSample spans across the moon-up gap instead of returning one segment.
+    const result = milkyWayWindowForNight(new Date('2027-06-11T00:00:00Z'), -85, 0);
+    expect(result).not.toBeNull();
+    expect(result!.endHour - result!.startHour).toBeCloseTo(result!.hours, 1);
+  });
+
+  it('does not skip a night when core transit crosses 12:00 UTC', () => {
+    // For Sydney (-34, 151), coreTransit crosses 12:00 UTC between 2026-07-17 and 2026-07-18,
+    // wrapping scanStart by +24h and pushing the 2026-07-18 window onto 2026-07-19 (~48h gap).
+    const jul17 = new Date('2026-07-17T00:00:00Z');
+    const jul18 = new Date('2026-07-18T00:00:00Z');
+    const w17 = milkyWayWindowForNight(jul17, -34, 151);
+    const w18 = milkyWayWindowForNight(jul18, -34, 151);
+    expect(w17).not.toBeNull();
+    expect(w18).not.toBeNull();
+    const start17 = jul17.getTime() + w17!.startHour * 3600000;
+    const start18 = jul18.getTime() + w18!.startHour * 3600000;
+    const gapHours = (start18 - start17) / 3600000;
+    expect(gapHours).toBeGreaterThan(20);
+    expect(gapHours).toBeLessThan(28);
   });
 });
 

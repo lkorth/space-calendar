@@ -55,6 +55,7 @@ export interface NightWindow {
 // ---------------------------------------------------------------------------
 
 function inWindow(h: number, s: number, e: number): boolean {
+  if (s === e) return false;
   return s < e ? h >= s && h < e : h >= s || h < e;
 }
 
@@ -122,24 +123,30 @@ function hourAngleAtAlt(alt: number, lat: number, dec: number): number | null {
  *  core is above the minimum altitude, it is astronomically dark, and the moon is below
  *  the horizon. dateUTC should be midnight UTC of the night in question.
  *
- *  The scan is centered on core transit so a window that spans midnight is found as a
- *  single block. startHour/endHour are UTC hours from midnight of dateUTC and may exceed
- *  24 if the window extends into the following day.
+ *  The scan runs from local mean noon to the next local mean noon, so a window that spans
+ *  midnight is found as a single block. startHour/endHour are UTC hours from midnight of
+ *  dateUTC and may exceed 24 if the window extends into the following day.
  *
  *  Returns null if there is no qualifying overlap. */
 export function milkyWayWindowForNight(dateUTC: Date, lat: number, lon: number): NightWindow | null {
-  const jd = julianDate(dateUTC.getUTCFullYear(), dateUTC.getUTCMonth() + 1, dateUTC.getUTCDate()) + 0.5;
+  // Scan the 24h period starting at local mean solar noon of dateUTC so the scan window
+  // is constant for a given longitude (never jumps by 24h when sidereal core transit crosses
+  // 12h UTC) and always centers on local midnight.
+  const scanStart = ((12 - lon / 15) % 24 + 24) % 24;
+  const jd0h = julianDate(dateUTC.getUTCFullYear(), dateUTC.getUTCMonth() + 1, dateUTC.getUTCDate());
+  // Evaluate solar and lunar positions at local midnight (the center of the scan) so
+  // fast-moving lunar ephemeris is accurate for the actual night rather than up to 35h stale.
+  const jd = jd0h + (scanStart + 12) / 24;
 
   const coreHW = hourAngleAtAlt(minCoreAltDeg(lat), lat, GC_DEC_DEG);
   if (coreHW === null || coreHW <= 0) return null;
+  const coreAlwaysUp = coreHW >= 12;
 
   const sun = sunPosition(jd);
   const sunHW = hourAngleAtAlt(-18, lat, sun.dec);
-  if (sunHW === null) {
-    const cosHA = (Math.sin(toRad(-18)) - Math.sin(toRad(lat)) * Math.sin(toRad(sun.dec))) /
-                  (Math.cos(toRad(lat)) * Math.cos(toRad(sun.dec)));
-    if (cosHA > 1) return null; // midnight sun
-  }
+  // sunHW === 12 means the Sun stays above -18° all day (white nights / midnight sun): no astronomical darkness.
+  // sunHW === null means the Sun stays below -18° all day (24h polar astronomical night): dark all day.
+  if (sunHW !== null && sunHW >= 12) return null;
 
   const moon = moonPosition(jd);
   const moonHW = hourAngleAtAlt(0, lat, moon.dec);
@@ -156,42 +163,59 @@ export function milkyWayWindowForNight(dateUTC: Date, lat: number, lon: number):
   const darkEnd = sunHW !== null ? ((sunTransit - sunHW) % 24 + 24) % 24 : 24;
 
   const coreTransit = transitUT(GC_RA_H, jd, lon);
-  const coreRise = ((coreTransit - coreHW) % 24 + 24) % 24;
-  const coreSet = ((coreTransit + coreHW) % 24 + 24) % 24;
+  const coreRise = coreAlwaysUp ? 0 : ((coreTransit - coreHW) % 24 + 24) % 24;
+  const coreSet = coreAlwaysUp ? 24 : ((coreTransit + coreHW) % 24 + 24) % 24;
 
   const qualifies = (absoluteH: number): boolean => {
     const h = ((absoluteH % 24) + 24) % 24;
     const isDark = sunHW === null ? true : inWindow(h, darkStart, darkEnd);
-    const coreUp = inWindow(h, coreRise, coreSet);
+    const coreUp = coreAlwaysUp ? true : inWindow(h, coreRise, coreSet);
     const moonDown = moonNeverRises ? true : !inWindow(h, moonRise, moonSet);
     return isDark && coreUp && moonDown;
   };
 
-  // Scan the 24h period centered on core transit so any midnight-spanning window is
-  // encountered as a single contiguous stretch rather than split at h=0.
-  const scanStart = ((coreTransit - 12) % 24 + 24) % 24;
+  // Find all contiguous qualifying segments in [scanStart, scanStart + 24) and take the
+  // longest one so disconnected segments are never merged across a daylight/moonlight gap.
   const step = 0.25;
-  let overlap = 0;
-  let firstSample = -1;
-  let lastSample = -1;
+  const steps = Math.round(24 / step);
+  let bestStart = -1;
+  let bestEnd = -1;
+  let bestCount = 0;
+  let runStart = -1;
+  let runCount = 0;
 
-  for (let i = 0; i < 24 / step; i++) {
+  for (let i = 0; i < steps; i++) {
     const absoluteH = scanStart + i * step;
     if (qualifies(absoluteH)) {
-      overlap += step;
-      if (firstSample < 0) firstSample = absoluteH;
-      lastSample = absoluteH;
+      if (runCount === 0) runStart = absoluteH;
+      runCount++;
+      if (runCount > bestCount) {
+        bestCount = runCount;
+        bestStart = runStart;
+        bestEnd = absoluteH;
+      }
+    } else {
+      runCount = 0;
     }
   }
 
-  if (overlap === 0) return null;
+  if (bestCount === 0) return null;
 
   // The scan only locates each edge to within one step; ending the window a full step
   // after the last dark sample could run it up to 15 minutes past astronomical dawn.
   // Bisect the step on each side to find where the condition actually flips.
-  const windowStart = qualifies(firstSample - step) ? firstSample : findEdge(qualifies, firstSample, firstSample - step);
-  const windowEnd = qualifies(lastSample + step) ? lastSample + step : findEdge(qualifies, lastSample, lastSample + step);
-  const hours = overlap - step + (firstSample - windowStart) + (windowEnd - lastSample);
+  const scanEnd = scanStart + 24;
+  const windowStart =
+    bestStart <= scanStart || qualifies(bestStart - step)
+      ? bestStart
+      : findEdge(qualifies, bestStart, bestStart - step);
+  const windowEnd =
+    bestEnd + step >= scanEnd && qualifies(scanEnd - 1e-6)
+      ? scanEnd
+      : qualifies(bestEnd + step)
+        ? bestEnd + step
+        : findEdge(qualifies, bestEnd, bestEnd + step);
+  const hours = windowEnd - windowStart;
 
   return { hours, startHour: windowStart, endHour: windowEnd };
 }

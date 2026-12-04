@@ -55,8 +55,8 @@ describe('milkyWay', () => {
     const { hours, best } = milkyWay(days, clock, MADRID);
     const starts = hours.flatMap((h, i) => (h > 0 && !hours[i - 1] ? [formatDay(days[i]!)] : []));
     const ends = hours.flatMap((h, i) => (h > 0 && !hours[i + 1] ? [formatDay(days[i]!)] : []));
-    expect(starts).toEqual(['MAY 2', 'MAY 29', 'JUN 26', 'JUL 26']);
-    expect(ends).toEqual(['MAY 14', 'JUN 12', 'JUL 10', 'AUG 6']);
+    expect(starts).toEqual(['MAY 2', 'MAY 29', 'JUN 25', 'JUL 25']);
+    expect(ends).toEqual(['MAY 14', 'JUN 12', 'JUL 9', 'AUG 5']);
     expect(best).not.toBeNull();
   });
 
@@ -79,5 +79,14 @@ describe('milkyWay', () => {
   it('covers the southern season', () => {
     const { hours } = milkyWay(days, new LocalClock('Australia/Sydney'), { lat: -34, lon: 151 });
     expect(hours.filter((h) => h > 0).length).toBeGreaterThan(150);
+  });
+
+  it('finds no Milky Way nights in Ushuaia during December white nights', () => {
+    // At 54.8°S in December the Sun never reaches -18° (zero astronomical darkness),
+    // yet milkyWayWindowForNight inverts the sunHW === 12 check and reports ~28 nights.
+    const ushuaia = { lat: -54.8, lon: -68.3 };
+    const { hours } = milkyWay(days, new LocalClock('America/Argentina/Ushuaia'), ushuaia);
+    const decemberHours = hours.filter((h, i) => new Date(days[i]!).getUTCMonth() === 11 && h > 0);
+    expect(decemberHours).toEqual([]);
   });
 });

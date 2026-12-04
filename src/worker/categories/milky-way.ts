@@ -89,7 +89,9 @@ export const milkyWayCategory: Category = {
 };
 
 function buildDescription(lat: number, maxAlt: number, hours: number): string {
-  const hemi = lat >= 0 ? 'south' : 'north';
+  // Sagittarius A* sits at declination -29°: it culminates to the south for observers north
+  // of 29°S (including the southern tropics) and to the north only south of 29°S.
+  const hemi = lat >= -29 ? 'south' : 'north';
   const latStr = `${Math.abs(lat)}°${lat >= 0 ? 'N' : 'S'}`;
   return [
     `Tonight the galactic core reaches up to ${Math.round(maxAlt)}° above the horizon from your latitude (${latStr}), with approximately ${Math.round(hours * 10) / 10} hours where it is visible during astronomical darkness with the moon below the horizon.`,

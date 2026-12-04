@@ -189,4 +189,12 @@ describe('milkyWayCategory.fetch', () => {
       expect(events.every((e) => e.start >= '2026-03-26')).toBe(true);
     });
   });
+
+  it('directs observers between the equator and 29°S to look south toward the galactic core (Dec -29°)', async () => {
+    // At lat = -15° (e.g., Lima / Darwin), Sagittarius A* (Dec -29°) culminates in the SOUTH,
+    // not north. buildDescription checks `lat >= 0 ? 'south' : 'north'` instead of `lat >= -29`.
+    const { events } = await milkyWayCategory.fetch(makeEnv(), { categories: ['milky-way'], lat: -15, lon: 0 });
+    expect(events.length).toBeGreaterThan(0);
+    expect(events[0]!.description).toContain('Look south');
+  });
 });
