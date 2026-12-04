@@ -164,4 +164,29 @@ describe('auroraAustralisCategory (Southern)', () => {
     // Same Kp threshold means same number of events for same forecast
     expect(southEvents.length).toBe(northEvents.length);
   });
+
+  it('extends a storm active on the final 3-hour forecast bin by 3 hours instead of emitting a 0-minute event', async () => {
+    // Each NOAA Kp entry represents a 3-hour bin; when the storm is still active on the
+    // final entry, end must be last + 3h, not last (which produces start === end).
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve([
+        { time_tag: '2026-05-16 18:00:00', kp: 3, observed: 'predicted', noaa_scale: null },
+        { time_tag: '2026-05-16 21:00:00', kp: 7, observed: 'predicted', noaa_scale: 'G3' },
+      ]),
+    }));
+    const env = { CALENDAR_KV: makeKV() as unknown as KVNamespace };
+    const { events } = await auroraCategory.fetch(env, { categories: ['aurora'], lat: 45 });
+    expect(events).toHaveLength(1);
+    expect(new Date(events[0]!.end).getTime() - new Date(events[0]!.start).getTime()).toBe(3 * 60 * 60 * 1000);
+  });
+
+  it('parses NOAA UTC time_tag strings as UTC regardless of host timezone', async () => {
+    // NOAA time_tag ("2026-05-16 03:00:00") is UTC without a trailing Z; new Date(time_tag)
+    // parses it in local time in non-UTC runtimes.
+    const env = { CALENDAR_KV: makeKV() as unknown as KVNamespace };
+    const { events } = await auroraCategory.fetch(env, { categories: ['aurora'], lat: 45 });
+    expect(events[0]!.start).toBe('2026-05-16T03:00:00.000Z');
+    expect(events[0]!.end).toBe('2026-05-16T12:00:00.000Z');
+  });
 });

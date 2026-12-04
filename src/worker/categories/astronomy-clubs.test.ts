@@ -1,5 +1,16 @@
-import { describe, it, expect } from 'vitest';
-import { parseJgapEvents, parseIcalEvents, unescapeIcalText, isUsDst, getTzOffsetHours, CLUBS, buildDescription } from './astronomy-clubs.ts';
+import { describe, it, expect, vi } from 'vitest';
+import {
+  parseJgapEvents,
+  parseIcalEvents,
+  unescapeIcalText,
+  isUsDst,
+  getTzOffsetHours,
+  CLUBS,
+  buildDescription,
+  fetchIcalText,
+  fetchPageText,
+  astronomyClubsCategory,
+} from './astronomy-clubs.ts';
 
 const SAMPLE_TEXT = `
 John Glenn Astronomy Park
@@ -587,5 +598,143 @@ describe('getTzOffsetHours', () => {
 
   it('returns 0 for unknown timezone', () => {
     expect(getTzOffsetHours('America/Unknown', new Date())).toBe(0);
+  });
+});
+
+describe('astronomy-clubs correctness edge cases', () => {
+  it('throws on HTTP error responses in fetchIcalText and fetchPageText instead of poisoning KV with []', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Service Unavailable', { status: 503 })));
+    try {
+      await expect(fetchIcalText('https://example.com/feed.ics')).rejects.toThrow();
+      await expect(fetchPageText('https://example.com/events')).rejects.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores VALARM subcomponent properties so they do not bleed into VEVENT', () => {
+    const ical = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'DTSTART:20260801T230000Z',
+      'DTEND:20260802T010000Z',
+      'SUMMARY:Star Party',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:This is an event reminder',
+      'END:VALARM',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const [ev] = parseIcalEvents(ical);
+    expect(ev?.description).toBeUndefined();
+  });
+
+  it('skips cancelled VEVENTs (STATUS:CANCELLED)', () => {
+    const ical = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'DTSTART:20260801T230000Z',
+      'DTEND:20260802T010000Z',
+      'SUMMARY:Clouded Out Star Party',
+      'STATUS:CANCELLED',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    expect(parseIcalEvents(ical)).toHaveLength(0);
+  });
+
+  it('parses quoted TZID parameters and colons inside quoted property parameters', () => {
+    const ical = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'DTSTART;TZID="America/New_York":20260704T200000',
+      'DTEND;TZID="America/New_York":20260704T220000',
+      'SUMMARY;ALTREP="https://example.com/info":Independence Day Observing',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const [ev] = parseIcalEvents(ical);
+    // 20:00 EDT = 00:00 UTC next day (not 20:00 UTC)
+    expect(ev?.startUtc.toISOString()).toBe('2026-07-05T00:00:00.000Z');
+    expect(ev?.title).toBe('Independence Day Observing');
+  });
+
+  it('unescapes \\\\n to literal \\n and preserves angle brackets in plain text', () => {
+    // Escaped backslash followed by n (\\n in ICS) should become literal \n, not backslash + newline.
+    expect(unescapeIcalText('path\\\\name')).toBe('path\\name');
+    // Mathematical inequalities should not be stripped as HTML tags.
+    expect(unescapeIcalText('Stars with magnitude < 6 and altitude > 20°')).toBe(
+      'Stars with magnitude < 6 and altitude > 20°',
+    );
+  });
+
+  it('does not skip JGAP event titles starting with "Full" or "Backyard"', () => {
+    // SKIP_LINE_RE lacks word boundaries: /^(?:...|back|...|full)/i drops "Full Moon Viewing"
+    // and "Backyard Astronomy".
+    const text = [
+      'Full Moon Viewing',
+      '20 spots',
+      'Friday, July 24, 2026 at 9:00 PM EDT',
+      'Backyard Astronomy basics under the moonlight.',
+      'Reserve',
+      'LINK:https://registration.jgap.org/?event=full1',
+    ].join('\n');
+    const events = parseJgapEvents(text);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.title).toBe('Full Moon Viewing');
+  });
+
+  it('assigns distinct UIDs to two club events with the same start time', async () => {
+    const ical = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:event-a@club',
+      'DTSTART:20270501T230000Z',
+      'DTEND:20270502T010000Z',
+      'SUMMARY:Beginners Telescope Clinic',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:event-b@club',
+      'DTSTART:20270501T230000Z',
+      'DTEND:20270502T010000Z',
+      'SUMMARY:Astrophotography Workshop',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(ical, { status: 200 })));
+    try {
+      const env = {
+        CALENDAR_KV: {
+          get: () => Promise.resolve(null),
+          put: vi.fn().mockResolvedValue(undefined),
+        } as unknown as KVNamespace,
+      };
+      const { events } = await astronomyClubsCategory.fetch(env, { categories: ['astronomy-clubs'], club: 'caa' });
+      expect(events).toHaveLength(2);
+      expect(new Set(events.map((e) => e.uid)).size).toBe(2);
+      // The first keeps the UID subscribers already have; only the second gets a suffix.
+      expect(events.map((e) => e.uid).sort()).toEqual([
+        'astronomy-club-caa-2027-05-01T23:00:00.000Z-astrophotography-workshop@space-calendar',
+        'astronomy-club-caa-2027-05-01T23:00:00.000Z@space-calendar',
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('serves no club events, uncached, when the club site fails, instead of failing the feed', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Service Unavailable', { status: 503 })));
+    try {
+      const put = vi.fn().mockResolvedValue(undefined);
+      const env = {
+        CALENDAR_KV: { get: () => Promise.resolve(null), put } as unknown as KVNamespace,
+      };
+      const result = await astronomyClubsCategory.fetch(env, { categories: ['astronomy-clubs'], club: 'caa' });
+      expect(result).toEqual({ events: [], cache: false });
+      expect(put).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -46,4 +46,43 @@ describe('launchesCategory', () => {
     expect(events).toHaveLength(1);
     expect(kv.put).toHaveBeenCalledWith('launches:abc1234', expect.any(String), { expirationTtl: 3600 });
   });
+
+  it('enforces a 30-minute minimum duration for instantaneous launch windows (window_end === window_start)', async () => {
+    // LL2 represents instantaneous windows with window_end === window_start (non-null).
+    // EVENT_FORMAT.md specifies a 30-minute minimum duration for instantaneous windows.
+    const instantaneous: LL2Launch = {
+      ...LAUNCH,
+      window_start: '2026-11-01T12:00:00Z',
+      window_end: '2026-11-01T12:00:00Z',
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ count: 1, next: null, results: [instantaneous] }),
+    }));
+    const env = { CALENDAR_KV: makeKV() as unknown as KVNamespace };
+    const { events } = await launchesCategory.fetch(env, { categories: ['launches'] });
+    expect(events).toHaveLength(1);
+    expect(new Date(events[0]!.end).getTime() - new Date(events[0]!.start).getTime()).toBeGreaterThanOrEqual(
+      30 * 60 * 1000,
+    );
+  });
+
+  it('does not duplicate the vehicle name in the title when launch.mission is null', async () => {
+    // LL2 test flights often have mission: null and name: "Starship | Flight 9".
+    const noMission: LL2Launch = {
+      ...LAUNCH,
+      name: 'Starship | Flight 9',
+      rocket: { configuration: { name: 'Starship', full_name: 'Starship' } },
+      mission: null,
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ count: 1, next: null, results: [noMission] }),
+    }));
+    const env = { CALENDAR_KV: makeKV() as unknown as KVNamespace };
+    const { events } = await launchesCategory.fetch(env, { categories: ['launches'] });
+    expect(events[0]!.title).toBe('🚀 Starship | Flight 9');
+  });
 });

@@ -18,14 +18,19 @@ export const launchesCategory: Category = {
     const launches = await fetchUpcomingLaunches(env.LL2_API_KEY);
     if (launches === null) return { events: [], cache: false };
 
+    const MIN_WINDOW_MS = 30 * 60 * 1000;
     const events: CalendarEvent[] = launches.map((launch) => {
-      const windowStart = new Date(launch.window_start);
-      const windowEnd = launch.window_end
-        ? new Date(launch.window_end)
-        : new Date(windowStart.getTime() + 30 * 60 * 1000); // 30-min minimum
+      const windowStart = new Date(launch.window_start || launch.net);
+      const rawEnd = launch.window_end ? new Date(launch.window_end) : null;
+      const windowEnd =
+        rawEnd && rawEnd.getTime() - windowStart.getTime() >= MIN_WINDOW_MS
+          ? rawEnd
+          : new Date(windowStart.getTime() + MIN_WINDOW_MS); // 30-min minimum
 
       const vehicle = launch.rocket.configuration.name;
-      const mission = launch.mission?.name ?? launch.name;
+      const rawMission = launch.mission?.name ?? launch.name;
+      const prefix = `${vehicle} | `;
+      const mission = rawMission.startsWith(prefix) ? rawMission.slice(prefix.length) : rawMission;
       const webcast = launch.vidURLs?.[0]?.url;
       const infoUrl = launch.infoURLs?.[0]?.url;
 

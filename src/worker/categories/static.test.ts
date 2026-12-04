@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { makeStaticCategory, makeSolsticesCategory, meteorShowersCategory, applyHemisphere } from './static.ts';
 import type { CalendarEvent } from '../../shared/models.ts';
@@ -145,6 +146,18 @@ describe('applyHemisphere', () => {
     // Applying to an already-rewritten event should not corrupt the text further
     // (the title won't match the NH map so it returns unchanged on second pass)
     expect(twice.title).toBe(once.title);
+  });
+
+  it('rewrites descriptions produced by the actual solstices-equinoxes generator', () => {
+    // SH_DESC_SWAPS targets outdated phrasing; none of its 6 regexes match the real
+    // descriptions in data/solstices-equinoxes.json, leaving SH subscribers with NH copy.
+    const realEvents = JSON.parse(readFileSync('data/solstices-equinoxes.json', 'utf-8')) as CalendarEvent[];
+    expect(realEvents.length).toBeGreaterThanOrEqual(4);
+    for (const ev of realEvents) {
+      const sh = applyHemisphere(ev, 'southern');
+      expect(sh.title).toContain('Southern Hemisphere');
+      expect(sh.description, `description unchanged for ${ev.title}`).not.toBe(ev.description);
+    }
   });
 });
 

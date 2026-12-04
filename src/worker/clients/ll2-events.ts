@@ -28,7 +28,7 @@ export function isNotableEvent(event: LL2Event): boolean {
     case 'Spacecraft Landing':
       return true;
     case 'EVA':
-      return !event.location.toLowerCase().includes('space station');
+      return !(event.location ?? '').toLowerCase().includes('space station');
     default:
       return false;
   }

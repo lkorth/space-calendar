@@ -40,6 +40,13 @@ export const auroraAustralisCategory: Category = makeAuroraCategory('southern');
 
 interface KpEntry { time_tag: string; kp: number }
 
+const KP_BIN_MS = 3 * 60 * 60 * 1000;
+
+function parseUtcTimeTag(tag: string): Date {
+  const normalized = tag.includes('T') ? tag : tag.replace(' ', 'T');
+  return new Date(normalized.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(normalized) ? normalized : `${normalized}Z`);
+}
+
 function buildAuroraEvents(
   forecast: KpEntry[],
   lat: number,
@@ -72,7 +79,7 @@ function buildAuroraEvents(
   };
 
   for (const entry of forecast) {
-    const t = new Date(entry.time_tag);
+    const t = parseUtcTimeTag(entry.time_tag);
     if (entry.kp >= threshold) {
       if (!windowStart) windowStart = t;
       peakKp = Math.max(peakKp, entry.kp);
@@ -81,8 +88,8 @@ function buildAuroraEvents(
     }
   }
   if (windowStart && forecast.length > 0) {
-    const last = new Date(forecast[forecast.length - 1]!.time_tag);
-    flush(last);
+    const last = parseUtcTimeTag(forecast[forecast.length - 1]!.time_tag);
+    flush(new Date(last.getTime() + KP_BIN_MS));
   }
 
   return events;
