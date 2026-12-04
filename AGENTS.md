@@ -65,7 +65,7 @@ To add a **live category**: add slug to `CategorySlug` and `LIVE_CATEGORIES` in 
 - Extract pure helper functions from generators so they can be tested without mocking external APIs.
 - Worker category logic (e.g., aurora threshold, cache key format) must be covered by unit tests.
 - Run `npm test` and verify all tests pass before committing.
-- A hook (`.claude/hooks/check-before-commit.mjs`) runs the tests and the typecheck before each commit. If it refuses a commit, fix the reported failure and commit again.
+- Run `npm test` and `npm run typecheck` before each commit. In Claude Code, a hook (`.claude/hooks/check-before-commit.mjs`) runs both for you and refuses the commit if either fails. Other agents do not have this hook, so they must run both commands themselves. If a check fails, fix the reported failure and commit again.
 - Test files live alongside the code they test (`foo.ts` → `foo.test.ts`).
 
 ### Three test tiers
@@ -95,6 +95,7 @@ Always develop and commit on `main`. Create a branch only when explicitly workin
 
 ## Commit message style
 
+- Do **not** use conventional-commit prefixes such as `chore:`, `fix:`, or `feat:`. Start the subject with a capitalized verb, for example "Regenerate calendar data 2027-01". This also applies to the commits that the GitHub Actions workflows make.
 - Do **not** mention test counts in commit messages (e.g. "Adds 7 tests", "200 tests passing"). Tests are an implementation detail — the commit message should describe what changed and why, not how many tests verify it.
 - Focus on the what and why: what behavior was added/changed, and why it matters.
 
