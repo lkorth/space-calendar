@@ -4,10 +4,13 @@ on:
   schedule:
     - cron: '0 6 1 * *'  # 1st of each month at 06:00 UTC
   workflow_dispatch:
-    inputs:
-      year:
-        description: 'Year to generate (defaults to current year)'
-        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: generate-data
+  cancel-in-progress: false
 
 jobs:
   generate:
@@ -23,7 +26,7 @@ jobs:
       - run: npm ci
 
       - name: Run monthly generators
-        run: npm run pipeline:monthly ${{ inputs.year && format('-- --year {0}', inputs.year) || '' }}
+        run: npm run pipeline:monthly
 
       - name: Push to Cloudflare KV
         run: |
@@ -40,5 +43,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data/
-          git diff --staged --quiet || git commit -m "chore: regenerate calendar data $(date -u +%Y-%m)"
-          git push
+          if ! git diff --staged --quiet; then
+            git commit -m "Regenerate calendar data $(date -u +%Y-%m)"
+            git pull --rebase
+            git push
+          fi

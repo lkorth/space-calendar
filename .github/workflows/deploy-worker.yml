@@ -11,6 +11,10 @@ permissions:
   contents: read
   actions: write # to look up the last successful run and start the e2e tests
 
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
 jobs:
   deploy:
     # For workflow_run: only proceed if tests passed. workflow_dispatch always runs.
@@ -19,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
 
       # Compares with the commit of the last successful run of this workflow, not HEAD^: a

@@ -2,8 +2,15 @@ name: Generate Weekly Data
 
 on:
   schedule:
-    - cron: '0 6 * * 0'  # Every Sunday at 06:00 UTC
+    - cron: '30 6 * * 0'  # Every Sunday at 06:30 UTC (offset from monthly cron)
   workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: generate-data
+  cancel-in-progress: false
 
 jobs:
   generate:
@@ -23,9 +30,11 @@ jobs:
 
       - name: Push to Cloudflare KV
         run: |
-          for file in data/comets.json; do
-            key="static:$(basename "$file" .json)"
-            npx wrangler kv key put --binding CALENDAR_KV "$key" --path "$file" --remote
+          for file in data/asteroids.json data/comets.json; do
+            if [ -f "$file" ]; then
+              key="static:$(basename "$file" .json)"
+              npx wrangler kv key put --binding CALENDAR_KV "$key" --path "$file" --remote
+            fi
           done
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -35,6 +44,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/comets.json
-          git diff --staged --quiet || git commit -m "chore: update comet data $(date -u +%Y-%m-%d)"
-          git push
+          git add data/asteroids.json data/comets.json
+          if ! git diff --staged --quiet; then
+            git commit -m "Update weekly asteroid and comet data $(date -u +%Y-%m-%d)"
+            git pull --rebase
+            git push
+          fi

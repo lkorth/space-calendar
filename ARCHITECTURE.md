@@ -83,8 +83,10 @@ Positions and catalogs come from public APIs and curated YAML files. The pipelin
 | Workflow | Schedule | Generators |
 |----------|----------|------------|
 | `generate-monthly.yml` | 1st of each month | Moon phases, eclipses, solstices/equinoxes, meteor showers, oppositions, elongations, conjunctions, alignments, occultations, deep sky, history milestones |
-| `generate-weekly.yml` | Weekly (Sunday) | Asteroid close approaches, comets |
-| `generate-on-change.yml` | Push to main (YAML changed) | History (if `history.yaml` changed), Comets (if `comets.yaml` changed) |
+| `generate-weekly.yml` | Weekly (Sunday, 06:30 UTC, so it never starts with the monthly run) | Asteroid close approaches, comets |
+| `generate-on-change.yml` | Push to main (YAML changed) | Each of history, comets, conjunctions, alignments, and occultations whose YAML file changed anywhere in the push |
+
+The three data workflows share one `concurrency` group, so two of them never commit `data/` at the same time. Each one commits with a plain message (for example "Regenerate calendar data 2027-01"), without a prefix such as `chore:`. The monthly workflow always generates the rolling window. To generate one year, run `npm run pipeline -- --year N` locally, because a single year written to KV would replace the rolling window that the worker serves.
 
 **Rolling data window:** Every pipeline run produces a rolling window of events — 6 months in the past through 1 year in the future — rather than a fixed calendar year. Generators are called for each calendar year that overlaps the window and results are merged, deduplicated by UID, and filtered to the window before writing to `data/`. The same 6-month lookback is applied when filtering live category results (astronomy clubs) before caching, and Milky Way viewing windows are computed over the full rolling window so the next season is always in the feed — at 40°N, for example, the season ends in mid-August, and a calendar-year window would show nothing upcoming until January.
 
