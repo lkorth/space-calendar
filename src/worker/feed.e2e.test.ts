@@ -79,7 +79,7 @@ describe('Worker feed — ICS envelope', () => {
     const { body } = await getFeed('?c=moon-phases');
     const lines = body.split('\r\n');
     for (const line of lines) {
-      expect(line.length).toBeLessThanOrEqual(75);
+      expect(new TextEncoder().encode(line).byteLength).toBeLessThanOrEqual(75);
     }
     // Continuation lines (folded) start with a space — only check when events exist
     if (body.includes('BEGIN:VEVENT')) {
@@ -88,9 +88,28 @@ describe('Worker feed — ICS envelope', () => {
     }
   });
 
+  it('folds by UTF-8 octets without splitting a multi-byte character', async () => {
+    // Emoji titles and long descriptions with dashes and degree signs are multi-byte in UTF-8.
+    const res = await fetch(`${BASE}/feed.ics?c=moon-phases,meteor-showers,eclipses-solar,history`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    // A fold inside a character leaves invalid UTF-8, which a fatal decoder rejects.
+    const body = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    expect(body).not.toContain('\uFFFD');
+    for (const line of body.split('\r\n')) {
+      expect(new TextEncoder().encode(line).byteLength, line).toBeLessThanOrEqual(75);
+    }
+    // No carriage return may appear except as part of a CRLF line ending.
+    expect(body).not.toMatch(/\r(?!\n)/);
+  });
+
   it('sets X-WR-CALNAME based on requested categories', async () => {
     const { body } = await getFeed('?c=moon-phases');
     expect(body).toContain('X-WR-CALNAME:Moon Phases');
+  });
+
+  it('escapes the comma between category names in X-WR-CALNAME', async () => {
+    const { body } = await getFeed('?c=moon-phases,meteor-showers');
+    expect(body).toContain('X-WR-CALNAME:Moon Phases\\, Meteor Showers');
   });
 });
 
@@ -190,6 +209,17 @@ describe('Worker feed — events', () => {
     expect(body).not.toContain('BEGIN:VEVENT');
   });
 
+  it('milky-way points observers toward the galactic core, which culminates north only south of 29°S', async () => {
+    const direction = async (lat: number) => {
+      const res = await fetch(`${BASE}/feed.json?c=milky-way&lat=${lat}&lon=-70&hemi=south&tz=America/Lima`);
+      const { events } = (await res.json()) as { events: CalendarEvent[] };
+      expect(events.length, `lat=${lat}`).toBeGreaterThan(0);
+      return new Set(events.map((e) => /Look (north|south)/.exec(e.description)?.[1]));
+    };
+    expect(await direction(-15)).toEqual(new Set(['south']));
+    expect(await direction(-40)).toEqual(new Set(['north']));
+  });
+
   describe('milky-way longitude', () => {
     type Event = { uid: string; start: string };
     async function milkyWay(params: string): Promise<{ status: number; events: Event[] }> {
@@ -251,6 +281,20 @@ describe('Worker feed — events', () => {
     expect(res.status).toBe(400);
   });
 
+  it('returns 400 when the aurora category belongs to the other hemisphere', async () => {
+    const { res: borealisInSouth } = await getFeed('?c=aurora&lat=-45&hemi=south');
+    expect(borealisInSouth.status).toBe(400);
+    const { res: australisInNorth } = await getFeed('?c=aurora-australis&lat=45');
+    expect(australisInNorth.status).toBe(400);
+  });
+
+  it('serves each aurora category at a latitude in its own hemisphere', async () => {
+    const { res: borealis } = await getFeed('?c=aurora&lat=45');
+    expect(borealis.status).toBe(200);
+    const { res: australis } = await getFeed('?c=aurora-australis&lat=-45&hemi=south');
+    expect(australis.status).toBe(200);
+  });
+
   it('astronomy-clubs jgap returns at least one event in season', async () => {
     const { res, body } = await getFeed('?c=astronomy-clubs&club=jgap');
     expect(res.status).toBe(200);
@@ -265,6 +309,16 @@ describe('Worker feed — events', () => {
     expect(res.status).toBe(200);
     expect(body).toContain('BEGIN:VEVENT');
     expect(body).toContain('SUMMARY:🔭');
+  });
+
+  it('launch events last at least 30 minutes and name the vehicle once', async () => {
+    const res = await fetch(`${BASE}/feed.json?c=launches`);
+    const { events } = (await res.json()) as { events: CalendarEvent[] };
+    for (const e of events) {
+      expect(Date.parse(e.end) - Date.parse(e.start), e.title).toBeGreaterThanOrEqual(30 * 60_000);
+      const [vehicle, mission] = e.title.replace(/^🚀 /, '').split(' | ');
+      expect(mission, e.title).not.toBe(vehicle);
+    }
   });
 
   it('launches returns at least one event', async () => {
@@ -483,6 +537,41 @@ describe('Worker feed — malformed subscription URLs', () => {
   it('does not reject a non-numeric latitude', async () => {
     const { res } = await getFeed('?c=moon-phases&lat=not-a-number');
     expect(res.status).toBe(200);
+  });
+
+  it('treats a latitude with trailing text as absent rather than reading its digits', async () => {
+    // "35S" once parsed as +35, which contradicts hemi=south and rejected the feed.
+    const { res } = await getFeed('?c=moon-phases&lat=35S&hemi=south');
+    expect(res.status).toBe(200);
+  });
+
+  it('decodes a comma that was encoded twice inside a double-encoded query tail', async () => {
+    const { res, body } = await getFeed('?c=moon-phases%252Csolstices-equinoxes%26hemi%3Dsouth');
+    expect(res.status).toBe(200);
+    expect(body).toContain('X-WR-CALNAME:Moon Phases\\, Solstices');
+    expect(body).toContain('Southern Hemisphere');
+  });
+
+  it('keeps an earlier c= when a later one carries a double-encoded tail', async () => {
+    const { body } = await getFeed('?c=moon-phases&c=meteor-showers%26tz%3DAsia%2FTokyo');
+    expect(body).toContain('X-WR-CALNAME:Moon Phases\\, Meteor Showers');
+  });
+
+  it('rewrites every Southern Hemisphere season description, not only the titles', async () => {
+    const res = await fetch(`${BASE}/feed.json?c=solstices-equinoxes&hemi=south`);
+    const { events } = (await res.json()) as { events: CalendarEvent[] };
+    expect(events.length).toBeGreaterThanOrEqual(4);
+    const text = events.map((e) => e.description).join('\n');
+    for (const northern of [
+      'longest day of the year in the Northern Hemisphere',
+      'shortest day of the year in the Northern Hemisphere',
+      'nights in the Northern Hemisphere grow longer',
+      'In the Northern Hemisphere days are now growing longer',
+      'start of spring in the Northern Hemisphere',
+      'In the Southern Hemisphere today is the summer solstice',
+    ]) {
+      expect(text, northern).not.toContain(northern);
+    }
   });
 
   it('accepts every spelling of the southern hemisphere', async () => {
