@@ -1,3 +1,6 @@
+import { rateLimitWaitMs } from './ll2-rate-limit.ts';
+import type { Ll2Fetch } from './ll2-rate-limit.ts';
+
 const BASE = 'https://ll.thespacedevs.com/2.2.0';
 
 export interface LL2Launch {
@@ -18,8 +21,6 @@ export interface LL2Launch {
   pad: { name: string; location: { name: string } };
   vidURLs?: Array<{ url: string; title: string }> | null;
   infoURLs?: Array<{ url: string; title: string }> | null;
-  /** Whether this is a crewed mission */
-  mission_patches?: Array<{ name: string }>;
 }
 
 export interface LL2Response {
@@ -81,24 +82,59 @@ export function isNotable(launch: LL2Launch): boolean {
   return heavyLift || crewed || scienceMission || flagshipPayload || maidenFlight;
 }
 
-export async function fetchUpcomingLaunches(apiKey?: string): Promise<LL2Launch[] | null> {
+/** Upcoming launches with a NET up to `until`, in date order. Every launch is returned, so
+ *  that a change to hasUsableDate or isNotable applies to cached data without a refetch.
+ *  Only the fields the worker reads are kept, which keeps the cached copy small. */
+export async function fetchUpcomingLaunches(apiKey: string | undefined, until: Date): Promise<Ll2Fetch<LL2Launch>> {
   const headers: Record<string, string> = { 'Accept': 'application/json' };
   if (apiKey) headers['Authorization'] = `Token ${apiKey}`;
 
   const results: LL2Launch[] = [];
-  let url: string | null = `${BASE}/launch/upcoming/?limit=100&ordering=net`;
+  let url: string | null =
+    `${BASE}/launch/upcoming/?limit=100&ordering=net&net__lte=${encodeURIComponent(until.toISOString())}`;
 
   while (url) {
     const res = await fetch(url, { headers });
     if (res.status === 429) {
-      console.warn('Launch Library 2 rate limited (429) — returning empty launch list');
-      return null;
+      const retryAfterMs = await rateLimitWaitMs(res);
+      console.warn(`Launch Library 2 rate limited (429) for ${Math.round(retryAfterMs / 1000)} s`);
+      return { ok: false, retryAfterMs };
     }
     if (!res.ok) throw new Error(`Launch Library 2 error ${res.status}`);
     const data = (await res.json()) as LL2Response;
-    results.push(...data.results);
+    results.push(...data.results.map(trimLaunch));
     url = data.next;
   }
 
-  return results.filter((launch) => hasUsableDate(launch) && isNotable(launch));
+  return { ok: true, data: results };
+}
+
+const link = (l: { url: string; title: string }) => ({ url: l.url, title: l.title });
+
+function trimLaunch(launch: LL2Launch): LL2Launch {
+  return {
+    id: launch.id,
+    name: launch.name,
+    status: { abbrev: launch.status?.abbrev, name: launch.status?.name },
+    net: launch.net,
+    net_precision: launch.net_precision ?? null,
+    window_start: launch.window_start,
+    window_end: launch.window_end,
+    rocket: {
+      configuration: {
+        name: launch.rocket.configuration.name,
+        full_name: launch.rocket.configuration.full_name,
+      },
+    },
+    mission: launch.mission
+      ? { name: launch.mission.name, description: launch.mission.description, type: launch.mission.type }
+      : null,
+    launch_service_provider: {
+      name: launch.launch_service_provider.name,
+      type: launch.launch_service_provider.type,
+    },
+    pad: { name: launch.pad.name, location: { name: launch.pad.location.name } },
+    vidURLs: launch.vidURLs?.map(link) ?? null,
+    infoURLs: launch.infoURLs?.map(link) ?? null,
+  };
 }

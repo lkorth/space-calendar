@@ -27,6 +27,16 @@ invocation_logs = true
 binding = "CALENDAR_KV"
 id = "759d32e9e73443319985fbf1078cf70b"
 
+# Makes every Launch Library 2 call, one refresh at a time (src/worker/ll2.ts). SQLite-backed
+# classes are the kind the Workers Free plan supports.
+[[durable_objects.bindings]]
+name = "LL2_GATEWAY"
+class_name = "Ll2Gateway"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Ll2Gateway"]
+
 [[analytics_engine_datasets]]
 binding = "USAGE"
 dataset = "space_calendar_usage"

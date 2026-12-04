@@ -122,3 +122,4 @@ Always develop and commit on `main`. Create a branch only when explicitly workin
 - NASA eclipse catalogs give times in Terrestrial Time, about 70 seconds ahead of UT. Subtract the ΔT column before you use one.
 - JPL Horizons output is plain text embedded in JSON — always check the `$$SOE`/`$$EOE` markers and test your regex against real output.
 - Cloudflare Workers KV is eventually consistent. Don't assume a `put` is immediately visible to concurrent reads.
+- The Launch Library 2 key allows only a few calls an hour. Make every LL2 call through `Ll2Gateway` in `src/worker/ll2.ts`, never from a category directly. Its cache survives deploys. If a change needs a field that `trimLaunch` or `trimEvent` drops, bump `LL2_CACHE_VERSION`.

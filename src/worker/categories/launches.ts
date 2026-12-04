@@ -1,22 +1,16 @@
-import { fetchUpcomingLaunches } from '../clients/launch-library.ts';
+import { hasUsableDate, isNotable } from '../clients/launch-library.ts';
 import type { LL2Launch } from '../clients/launch-library.ts';
 import type { CalendarEvent } from '../../shared/models.ts';
 import type { Category, CategoryResult, Env, RequestParams } from '../types.ts';
-import { liveKvKey } from '../cache.ts';
-
-const KV_KEY = 'launches';
-const TTL_SECONDS = 60 * 60; // 1 hour
+import { readLl2 } from '../ll2.ts';
 
 export const launchesCategory: Category = {
   slug: 'launches',
 
   async fetch(env: Env, _params: RequestParams): Promise<CategoryResult> {
-    const kvKey = liveKvKey(env, KV_KEY);
-    const cached = await env.CALENDAR_KV.get(kvKey);
-    if (cached) return { events: JSON.parse(cached) as CalendarEvent[], cache: true };
-
-    const launches = await fetchUpcomingLaunches(env.LL2_API_KEY);
-    if (launches === null) return { events: [], cache: false };
+    // Old data is still served when LL2 fails, but not stored at the edge or in clients.
+    const { data, fresh } = await readLl2(env, 'launches');
+    const launches = data.filter((launch) => hasUsableDate(launch) && isNotable(launch));
 
     const MIN_WINDOW_MS = 30 * 60 * 1000;
     const events: CalendarEvent[] = launches.map((launch) => {
@@ -46,10 +40,7 @@ export const launchesCategory: Category = {
       };
     });
 
-    await env.CALENDAR_KV.put(kvKey, JSON.stringify(events), {
-      expirationTtl: TTL_SECONDS,
-    });
-    return { events, cache: true };
+    return { events, cache: fresh };
   },
 };
 

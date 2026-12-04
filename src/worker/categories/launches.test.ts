@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { launchesCategory } from './launches.ts';
+import { ll2CacheKey } from '../ll2.ts';
 import type { LL2Launch } from '../clients/launch-library.ts';
 
 function makeKV(store: Record<string, string> = {}) {
@@ -23,28 +24,47 @@ const LAUNCH: LL2Launch = {
 };
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: () => Promise.resolve({ count: 1, next: null, results: [LAUNCH] }),
-  }));
+  vi.stubGlobal('fetch', vi.fn());
 });
 
+/** An env whose KV holds these launches, so no test reaches LL2 or the gateway. `fresh` is
+ *  false when the gateway is serving its last good data because LL2 failed. */
+function envWith(launches: LL2Launch[], fresh = true) {
+  const entry = { data: launches, fresh, refreshAt: Date.now() + 60_000 };
+  return { CALENDAR_KV: makeKV({ [ll2CacheKey('launches')]: JSON.stringify(entry) }) as unknown as KVNamespace };
+}
+
+const fetchLaunches = (env: ReturnType<typeof envWith>) =>
+  launchesCategory.fetch(env as never, { categories: ['launches'] });
+
 describe('launchesCategory', () => {
-  it('serves cached events from KV without calling the API', async () => {
-    const cached = [{ uid: 'cached', title: '🚀 Cached', category: 'launches' }];
-    const env = { CALENDAR_KV: makeKV({ launches: JSON.stringify(cached) }) as unknown as KVNamespace };
-    const { events } = await launchesCategory.fetch(env, { categories: ['launches'] });
-    expect(events).toEqual(cached);
+  it('builds events from the cached LL2 launches without calling LL2', async () => {
+    const result = await fetchLaunches(envWith([LAUNCH]));
+    expect(result.cache).toBe(true);
+    expect(result.events.map((e) => e.title)).toEqual(['🚀 Falcon Heavy | Test']);
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('versions the KV key with the deploy ID', async () => {
-    const kv = makeKV({ launches: 'written by a previous deploy' });
-    const env = { CALENDAR_KV: kv as unknown as KVNamespace, DEPLOY_ID: 'abc1234' };
-    const { events } = await launchesCategory.fetch(env, { categories: ['launches'] });
-    expect(events).toHaveLength(1);
-    expect(kv.put).toHaveBeenCalledWith('launches:abc1234', expect.any(String), { expirationTtl: 3600 });
+  it('applies the notable and date-precision filters when serving, not when fetching', async () => {
+    const routine: LL2Launch = {
+      ...LAUNCH,
+      id: 'routine',
+      rocket: { configuration: { name: 'Falcon 9', full_name: 'Falcon 9 Block 5' } },
+    };
+    const fiscalYear: LL2Launch = {
+      ...LAUNCH,
+      id: 'fy',
+      net_precision: { id: 15, name: 'Fiscal Year', abbrev: 'FY', description: '' },
+    };
+    const { events } = await fetchLaunches(envWith([LAUNCH, routine, fiscalYear]));
+    expect(events.map((e) => e.uid)).toEqual(['launch-abc@space-calendar']);
+  });
+
+  it('serves old launches during a rate-limit wait, without letting anyone cache them', async () => {
+    const result = await fetchLaunches(envWith([LAUNCH], false));
+    expect(result.events).toHaveLength(1);
+    expect(result.cache).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('enforces a 30-minute minimum duration for instantaneous launch windows (window_end === window_start)', async () => {
@@ -55,13 +75,7 @@ describe('launchesCategory', () => {
       window_start: '2026-11-01T12:00:00Z',
       window_end: '2026-11-01T12:00:00Z',
     };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: () => Promise.resolve({ count: 1, next: null, results: [instantaneous] }),
-    }));
-    const env = { CALENDAR_KV: makeKV() as unknown as KVNamespace };
-    const { events } = await launchesCategory.fetch(env, { categories: ['launches'] });
+    const { events } = await fetchLaunches(envWith([instantaneous]));
     expect(events).toHaveLength(1);
     expect(new Date(events[0]!.end).getTime() - new Date(events[0]!.start).getTime()).toBeGreaterThanOrEqual(
       30 * 60 * 1000,
@@ -76,13 +90,7 @@ describe('launchesCategory', () => {
       rocket: { configuration: { name: 'Starship', full_name: 'Starship' } },
       mission: null,
     };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: () => Promise.resolve({ count: 1, next: null, results: [noMission] }),
-    }));
-    const env = { CALENDAR_KV: makeKV() as unknown as KVNamespace };
-    const { events } = await launchesCategory.fetch(env, { categories: ['launches'] });
+    const { events } = await fetchLaunches(envWith([noMission]));
     expect(events[0]!.title).toBe('🚀 Starship | Flight 9');
   });
 });

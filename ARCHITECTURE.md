@@ -62,7 +62,8 @@ A single subscribable ICS feed where users select which event categories they wa
 │           │                                                 │
 │           │ cache miss on launches or aurora                │
 │           ▼                                                 │
-│  Launch Library 2 API → launches KV → serve                 │
+│  Ll2Gateway (one refresh at a time) → LL2 API               │
+│    → ll2:v<N>:<kind> KV → serve                             │
 │  NOAA SWPC API → aurora:<lat> KV → serve                    │
 └─────────────────────────────────────────────────────────────┘
              │
@@ -117,15 +118,15 @@ Outputs: one JSON file per category written to `data/`, then:
 |-------------|--------|-----|
 | `static:<category>` | Generated on pipeline schedule by GitHub Actions | No expiry — overwritten on each run |
 | `static:wall-calendar-events` | Full calendar years for wall calendars, from the monthly pipeline | No expiry |
-| `launches:<deploy>` | Launch Library 2 API | 1 hour |
-| `mission-milestones:<deploy>` | Launch Library 2 events API | 1 hour |
+| `ll2:v<N>:launches` | Launch Library 2 launches, up to one year ahead, written by `Ll2Gateway` | One minute after the gateway's next refresh: about 61 minutes, or until LL2's reset time after a failure |
+| `ll2:v<N>:events` | Launch Library 2 events (mission milestones), written by `Ll2Gateway` | One minute after the gateway's next refresh: about 61 minutes, or until LL2's reset time after a failure |
 | `aurora:<lat>:<deploy>` / `aurora-australis:<lat>:<deploy>` | NOAA SWPC 3-day Kp forecast | 3–4 hours |
 | `milky-way:<lat>:<lon>:<deploy>` | Computed in the worker | 24 hours |
 | `astronomy-clubs:<id>:<deploy>` | Club website / iCal feed | 6 hours |
 
 Aurora keys are keyed by whole-number latitude (e.g., `aurora:45:<deploy>`, `aurora:52:<deploy>`), so all subscribers within the same latitude degree share a single cached forecast. This limits the total number of aurora cache entries to ~40 for all of North America (25°N–65°N).
 
-`<deploy>` is the `DEPLOY_ID` var (short git SHA) set by `worker:deploy`. Every key the worker writes itself is suffixed with it, so a new deploy never reads events serialized by older code: changes to filtering or the event shape take effect immediately instead of after the old entries' TTL, and a format change can't break parsing. The first request after a deploy refetches from the upstream API; old entries expire via their TTL. `static:*` keys are written by the pipeline, not the worker, and are not versioned. The same `DEPLOY_ID` is also part of the edge-cache key.
+`<deploy>` is the `DEPLOY_ID` var (short git SHA) set by `worker:deploy`. Every key the worker writes itself is suffixed with it, except the `ll2:` keys (see **Launch Library 2 gateway** below), so a new deploy never reads events serialized by older code: changes to filtering or the event shape take effect immediately instead of after the old entries' TTL, and a format change can't break parsing. The first request after a deploy refetches from the upstream API; old entries expire via their TTL. `static:*` keys are written by the pipeline, not the worker, and are not versioned. The same `DEPLOY_ID` is also part of the edge-cache key.
 
 `deploy-worker.yml` deploys after the Test workflow passes on `main`, but only if worker files changed since the commit of its last successful run. It compares the full range rather than the last commit, so a push of several commits, or a commit whose earlier tests or deploy failed, still ships. If it cannot find that commit, it deploys. A manual run always deploys.
 
@@ -138,7 +139,7 @@ Handles `GET /feed.ics?c=<categories>&lat=<latitude>` and `GET /feed.json` with 
 - Parses the `c` query parameter as a comma-separated list of category slugs (see **Request parameter handling** below)
 - Reads each requested static category from KV
 - If `meteor-showers` is requested: leaves out showers whose radiant does not rise for the subscriber's `lat`, or for their hemisphere when there is no `lat`. `src/shared/shower-visibility.ts` holds the rule, and wall calendars use it too
-- If `launches` is requested: reads from KV; on cache miss, fetches from Launch Library 2, filters to notable launches with at least month-level date precision, writes to KV with 1-hour TTL
+- If `launches` or `mission-milestones` is requested: reads the Launch Library 2 data through `readLl2` (see **Launch Library 2 gateway** below), then keeps the notable launches with at least month-level date precision, or the notable events. The filters run when the feed is served, so a change to them applies without a refetch
 - If `aurora` is requested: rounds `lat` to the nearest integer, reads `aurora:<lat>:<deploy>` from KV; on cache miss, fetches NOAA SWPC 3-day Kp forecast, computes visibility windows for that latitude, writes to KV with 3–4 hour TTL
 - Merges all events, then either:
   - `/feed.ics` — serializes to an ICS document (`Content-Type: text/calendar`)
@@ -147,6 +148,16 @@ Handles `GET /feed.ics?c=<categories>&lat=<latitude>` and `GET /feed.json` with 
 - Sets `Cache-Control: max-age=3600` and a strong `ETag` (SHA-256 of the response body, truncated to 128 bits) on both endpoints, and answers a matching `If-None-Match` with `304 Not Modified`. Some subscribers poll far more often than `max-age` allows — one client in production refetches every ~10 minutes — so the conditional request is what actually keeps repeat polling cheap.
 - Writes one row per feed request to a Workers Analytics Engine dataset (`USAGE` binding, dataset `space_calendar_usage`, see `src/worker/usage.ts`): the `sid`, full URL, `utm_source`, user agent, the network (`asOrganization`, ASN) and city/region/country Cloudflare resolves the request to, and the outcome (status, whether it was conditional, whether it was an edge cache hit). Never the client IP. Written for every outcome including cache hits and 400s, so the count is of requests rather than of bodies built. Workers Logs are still on, but they keep seven days and redact any run of 32+ hex digits in the URL — which is exactly a UUID `sid` — so they cannot tell subscriptions apart or date them; Analytics Engine stores rows verbatim for three months. Columns are positional, so `USAGE_BLOBS`/`USAGE_DOUBLES` are append-only.
 - `DTSTAMP` is truncated to the start of the UTC day so the serialized body stays byte-identical while content is unchanged, which is what makes the ETag matchable. The period is deliberately much longer than `max-age`: every boundary crossing rewrites `DTSTAMP` and invalidates the ETag with no content change behind it, and at an hour-or-shorter period a client revalidating on `max-age` expiry crosses a boundary every time and never gets a 304. Content changes are carried by the ETag, not `DTSTAMP`, so a mid-day revision still invalidates the cache within the hour.
+
+**Launch Library 2 gateway:**
+
+A Launch Library 2 key allows only a few calls an hour, so every LL2 call goes through one Durable Object, `Ll2Gateway` in `src/worker/ll2.ts` (binding `LL2_GATEWAY`, a SQLite-backed class). A refresh costs one call per 100 launches up to one year ahead, plus one call for events: about 3 calls an hour.
+
+- The gateway decides when its next refresh is due: one hour after a successful fetch, or the end of the wait after a failure. It writes the data to serve to `ll2:v<N>:<kind>` in KV, set to expire one minute after that time. A feed request serves whatever KV holds, and calls the gateway only when the entry has expired. The extra minute makes sure that the gateway's data is due for a refresh when a request reaches it.
+- Otherwise the request asks the gateway. The gateway is a single instance worldwide, so it runs at most one refresh of each kind at a time. Requests that arrive during a refresh wait for it, and a request that read KV before the last refresh reached its location gets the stored result without a new call. KV cannot provide this lock, because a write takes up to a minute to reach every location.
+- After a 429, the gateway records the reset time from LL2's `Retry-After` header or its "Expected available in N seconds" message (15 minutes if neither is present). It makes no call before that time. After any other failure it waits 5 minutes.
+- On any failure the last good data is served, with `Cache-Control: no-store`, so the edge and calendar clients refetch once LL2 answers again. Only before the first successful fetch is the result empty.
+- The gateway keeps the last good data in its own storage, which never expires, and serves it after a failure. If the gateway itself cannot be reached once the KV entry has expired, the feed has no launches or milestones until it can. The keys do not include `DEPLOY_ID`, so a deploy keeps the cache. The gateway stores only the fields the worker reads (`trimLaunch`, `trimEvent`). If a change needs a new field, or must refetch for another reason, bump `LL2_CACHE_VERSION` in `src/worker/ll2.ts`.
 
 **Request parameter handling:**
 
@@ -251,7 +262,7 @@ Serving the configurator and the feed from one domain removes the root redirect 
 | Asteroid close approaches | Weekly (rolling window) | KV + repo | Worker (from KV) |
 | Comets | Weekly + on YAML change (rolling window) | KV + repo | Worker (from KV) |
 | Space history milestones | Monthly (computed from history.yaml, rolling window) | KV + repo | Worker (from KV) |
-| Rocket launches | Hourly (TTL) | KV only | Worker (from KV, fetched from LL2) |
+| Rocket launches and mission milestones | Hourly, launches up to one year ahead | KV + `Ll2Gateway` storage | Worker (from KV, refreshed through `Ll2Gateway`) |
 | Aurora forecasts | Every 3–4 hours (TTL) | KV only | Worker (from KV, fetched from NOAA SWPC) |
 | Astronomy club events | Every 6 hours (TTL) | KV only | Worker (from KV, fetched from club website/iCal) |
 

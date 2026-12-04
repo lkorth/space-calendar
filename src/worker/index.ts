@@ -20,6 +20,9 @@ const STATIC_CATEGORY_MAP: Map<CategorySlug, Category> = new Map([
 
 const KNOWN_CATEGORIES: ReadonlySet<string> = new Set([...STATIC_CATEGORIES, ...LIVE_CATEGORIES]);
 
+/** A Durable Object class must be exported from the worker's main module. */
+export { Ll2Gateway } from './ll2.ts';
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);

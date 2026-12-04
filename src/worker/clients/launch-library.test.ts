@@ -111,32 +111,59 @@ describe('hasUsableDate', () => {
 });
 
 describe('fetchUpcomingLaunches', () => {
-  it('drops notable launches whose date is coarser than month precision', async () => {
-    const heavy = { configuration: { name: 'Falcon Heavy', full_name: 'Falcon Heavy' } };
+  const until = new Date('2027-12-03T00:00:00Z');
+
+  it('asks only for launches up to the given date', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ count: 0, next: null, results: [] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchUpcomingLaunches(undefined, until);
+    const url = new URL(fetchMock.mock.calls[0]![0] as string);
+    expect(url.searchParams.get('net__lte')).toBe('2027-12-03T00:00:00.000Z');
+    expect(url.searchParams.get('limit')).toBe('100');
+  });
+
+  it('returns every launch, keeping only the fields the worker reads', async () => {
+    const heavy = { configuration: { name: 'Falcon Heavy', full_name: 'Falcon Heavy', url: 'x' } };
+    const full = {
+      ...makeLaunch({ id: 'fy', rocket: heavy, net_precision: { id: 15, name: 'Fiscal Year', abbrev: 'FY', description: '' } }),
+      image: 'https://example.com/a-large-field.png',
+    };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({
-        count: 2,
-        next: null,
-        results: [
-          makeLaunch({ id: 'month', rocket: heavy, net_precision: { id: 7, name: 'Month', abbrev: 'M', description: '' } }),
-          makeLaunch({ id: 'fy', rocket: heavy, net_precision: { id: 15, name: 'Fiscal Year', abbrev: 'FY', description: '' } }),
-        ],
-      }),
+      json: async () => ({ count: 2, next: null, results: [makeLaunch({ id: 'routine' }), full] }),
     }));
-    const result = await fetchUpcomingLaunches();
-    expect(result?.map((l) => l.id)).toEqual(['month']);
+    const result = await fetchUpcomingLaunches(undefined, until);
+    expect(result.ok && result.data.map((l) => l.id)).toEqual(['routine', 'fy']);
+    const kept = result.ok ? result.data[1]! : null;
+    expect(kept).not.toHaveProperty('image');
+    expect(kept?.rocket.configuration).toEqual({ name: 'Falcon Heavy', full_name: 'Falcon Heavy' });
   });
 
-  it('returns null on 429 instead of throwing', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 429 }));
-    const result = await fetchUpcomingLaunches();
-    expect(result).toBeNull();
+  it('follows the next page until there is none', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ count: 2, next: 'https://ll2/page2', results: [makeLaunch({ id: 'a' })] }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ count: 2, next: null, results: [makeLaunch({ id: 'b' })] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await fetchUpcomingLaunches(undefined, until);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.ok && result.data.map((l) => l.id)).toEqual(['a', 'b']);
+  });
+
+  it('reports how long to wait on 429 instead of throwing', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      new Response('{"detail":"Request was throttled. Expected available in 1342 seconds."}', { status: 429 }),
+    ));
+    expect(await fetchUpcomingLaunches(undefined, until)).toEqual({ ok: false, retryAfterMs: 1_342_000 });
   });
 
   it('throws on other non-ok status codes', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }));
-    await expect(fetchUpcomingLaunches()).rejects.toThrow('Launch Library 2 error 503');
+    await expect(fetchUpcomingLaunches(undefined, until)).rejects.toThrow('Launch Library 2 error 503');
   });
 });

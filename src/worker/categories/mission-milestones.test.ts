@@ -3,6 +3,7 @@ import { isNotableEvent } from '../clients/ll2-events.ts';
 import { toCalendarEvent, missionMilestonesCategory } from './mission-milestones.ts';
 import type { LL2Event } from '../clients/ll2-events.ts';
 import type { KVNamespace } from '@cloudflare/workers-types';
+import { ll2CacheKey } from '../ll2.ts';
 
 function makeEvent(overrides: Partial<LL2Event> = {}): LL2Event {
   return {
@@ -107,58 +108,40 @@ function makeKV(store: Record<string, string> = {}) {
   };
 }
 
-function makeLL2Response(events: LL2Event[]) {
-  return { ok: true, status: 200, json: () => Promise.resolve({ count: events.length, next: null, results: events }) };
-}
-
 describe('missionMilestonesCategory cache flag', () => {
-  beforeEach(() => { vi.restoreAllMocks(); });
-
-  it('returns cache: true and events when served from KV', async () => {
-    const cached = [toCalendarEvent(makeEvent())];
-    const env = { CALENDAR_KV: makeKV({ 'mission-milestones': JSON.stringify(cached) }) as unknown as KVNamespace };
-    const result = await missionMilestonesCategory.fetch(env, { categories: ['mission-milestones'] });
-    expect(result.cache).toBe(true);
-    expect(result.events).toHaveLength(1);
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.stubGlobal('fetch', vi.fn());
   });
 
-  it('returns cache: true and writes KV when API returns events', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeLL2Response([makeEvent()])));
-    const kv = makeKV();
-    const env = { CALENDAR_KV: kv as unknown as KVNamespace };
-    const result = await missionMilestonesCategory.fetch(env, { categories: ['mission-milestones'] });
+  /** An env whose KV holds these LL2 events, so no test reaches LL2 or the gateway. `fresh` is
+   *  false when the gateway is serving its last good data because LL2 failed. */
+  function envWith(events: LL2Event[], fresh = true) {
+    const entry = { data: events, fresh, refreshAt: Date.now() + 60_000 };
+    return { CALENDAR_KV: makeKV({ [ll2CacheKey('events')]: JSON.stringify(entry) }) as unknown as KVNamespace };
+  }
+
+  it('returns cache: true and notable events from current cached data', async () => {
+    const docking = makeEvent({ id: 2, type: { id: 2, name: 'Docking' } });
+    const result = await missionMilestonesCategory.fetch(envWith([makeEvent(), docking]) as never, {
+      categories: ['mission-milestones'],
+    });
     expect(result.cache).toBe(true);
-    expect(result.events).toHaveLength(1);
-    expect(kv.put).toHaveBeenCalledWith('mission-milestones', expect.any(String), { expirationTtl: 3600 });
+    expect(result.events.map((e) => e.uid)).toEqual(['mission-milestone-1017@space-calendar']);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('returns cache: false and skips KV write when API is rate limited (429)', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 429 }));
-    const kv = makeKV();
-    const env = { CALENDAR_KV: kv as unknown as KVNamespace };
-    const result = await missionMilestonesCategory.fetch(env, { categories: ['mission-milestones'] });
+  it('returns cache: true when LL2 has no notable events', async () => {
+    const result = await missionMilestonesCategory.fetch(envWith([]) as never, { categories: ['mission-milestones'] });
+    expect(result).toEqual({ events: [], cache: true });
+  });
+
+  it('serves old events with cache: false during a rate-limit wait', async () => {
+    const env = envWith([makeEvent()], false);
+    const result = await missionMilestonesCategory.fetch(env as never, { categories: ['mission-milestones'] });
     expect(result.cache).toBe(false);
-    expect(result.events).toHaveLength(0);
-    expect(kv.put).not.toHaveBeenCalled();
-  });
-
-  it('returns cache: true and writes KV when API returns empty (no notable events)', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeLL2Response([])));
-    const kv = makeKV();
-    const env = { CALENDAR_KV: kv as unknown as KVNamespace };
-    const result = await missionMilestonesCategory.fetch(env, { categories: ['mission-milestones'] });
-    expect(result.cache).toBe(true);
-    expect(result.events).toHaveLength(0);
-    expect(kv.put).toHaveBeenCalledWith('mission-milestones', '[]', { expirationTtl: 3600 });
-  });
-
-  it('versions the KV key with the deploy ID', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeLL2Response([makeEvent()])));
-    const kv = makeKV({ 'mission-milestones': 'written by a previous deploy' });
-    const env = { CALENDAR_KV: kv as unknown as KVNamespace, DEPLOY_ID: 'abc1234' };
-    const result = await missionMilestonesCategory.fetch(env, { categories: ['mission-milestones'] });
     expect(result.events).toHaveLength(1);
-    expect(kv.put).toHaveBeenCalledWith('mission-milestones:abc1234', expect.any(String), { expirationTtl: 3600 });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('end date rolls over correctly at month boundary', () => {
