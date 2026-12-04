@@ -124,6 +124,49 @@ describe('buildICS', () => {
     const count = (ics.match(/BEGIN:VEVENT/g) ?? []).length;
     expect(count).toBe(2);
   });
+
+  it('folds lines to at most 75 UTF-8 octets, not 75 UTF-16 code units', () => {
+    // Em-dashes are 3 UTF-8 bytes each; 40 em-dashes + prefix is <75 UTF-16 chars but >120 octets.
+    const multiByteEvent: CalendarEvent = {
+      ...timedEvent,
+      description: '—'.repeat(40),
+    };
+    const ics = buildICS([multiByteEvent], 'Test');
+    const encoder = new TextEncoder();
+    for (const line of ics.split('\r\n')) {
+      expect(encoder.encode(line).byteLength).toBeLessThanOrEqual(75);
+    }
+  });
+
+  it('does not split an emoji surrogate pair across a fold boundary', () => {
+    // "SUMMARY:" (8) + 66 ASCII chars puts '🚀' (\uD83D\uDE80) at UTF-16 indices 74..75.
+    const emojiAtBoundary: CalendarEvent = {
+      ...timedEvent,
+      title: 'A'.repeat(66) + '🚀 Launch',
+    };
+    const ics = buildICS([emojiAtBoundary], 'Test');
+    const unfolded = ics.replace(/\r\n /g, '');
+    // Encoding to UTF-8 and decoding back replaces any lone surrogate with U+FFFD.
+    const roundTripped = new TextDecoder().decode(new TextEncoder().encode(ics));
+    expect(roundTripped).not.toContain('\uFFFD');
+    expect(unfolded).toContain('🚀 Launch');
+  });
+
+  it('normalizes CRLF inside descriptions so no bare CR remains in output', () => {
+    const crlfDesc: CalendarEvent = {
+      ...timedEvent,
+      description: 'Line 1\r\nLine 2',
+    };
+    const ics = buildICS([crlfDesc], 'Test');
+    // No CR unless immediately followed by LF.
+    expect(ics).not.toMatch(/\r(?!\n)/);
+    expect(ics).toContain('Line 1\\nLine 2');
+  });
+
+  it('escapes commas in X-WR-CALNAME', () => {
+    const ics = buildICS([], 'Moon Phases, Rocket Launches');
+    expect(ics).toContain('X-WR-CALNAME:Moon Phases\\, Rocket Launches');
+  });
 });
 
 describe('DTSTAMP stability', () => {

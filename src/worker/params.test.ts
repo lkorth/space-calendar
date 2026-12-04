@@ -256,4 +256,30 @@ describe('parseParams', () => {
     expect(paramsOf('?c=astronomy-clubs&club=%20jgap%20').club).toBe('jgap');
     expect(paramsOf('?c=astronomy-clubs&club=made-up').club).toBeUndefined();
   });
+
+  it('recovers double-encoded comma/slash values produced by URLSearchParams', () => {
+    // Configurator builds ?c=moon-phases%2Claunches&tz=America%2FChicago.
+    // When a link rewriter double-encodes the tail after ?c=, recoverEmbeddedParams
+    // must percent-decode the split values instead of leaving "%2C" and "%2F" intact.
+    const params = paramsOf('?c=moon-phases%252Claunches%26tz%3DAmerica%252FChicago');
+    expect(params.categories).toEqual(['moon-phases', 'launches']);
+    expect(params.tz).toBe('America/Chicago');
+  });
+
+  it('preserves earlier repeated c values when a later c carries embedded params', () => {
+    const params = paramsOf('?c=moon-phases&c=launches%26tz%3DUTC');
+    expect(params.categories).toEqual(['moon-phases', 'launches']);
+    expect(params.tz).toBe('UTC');
+  });
+
+  it('treats latitudes/longitudes with trailing non-numeric suffixes as absent', () => {
+    // parseFloat('35S') returns +35, which then causes a 400 with hemi=south instead of being absent.
+    expect(paramsOf('?c=moon-phases&lat=35S&hemi=south').lat).toBeUndefined();
+    expect(paramsOf('?c=milky-way&lat=40&lon=83W').lon).toBeUndefined();
+  });
+
+  it('does not produce negative zero (-0) when rounding small negative coordinates', () => {
+    expect(Object.is(paramsOf('?c=moon-phases&lat=-0.2').lat, 0)).toBe(true);
+    expect(Object.is(paramsOf('?c=milky-way&lat=0&lon=-0.4').lon, 0)).toBe(true);
+  });
 });

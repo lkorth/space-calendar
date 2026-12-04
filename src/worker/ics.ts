@@ -48,7 +48,7 @@ export function buildICS(events: CalendarEvent[], calName: string, tz?: string, 
     `PRODID:${PRODID}`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    `X-WR-CALNAME:${calName}`,
+    `X-WR-CALNAME:${escapeText(calName)}`,
     'X-WR-TIMEZONE:UTC',
   ];
 
@@ -108,22 +108,36 @@ function formatDate(iso: string): string {
 
 function escapeText(text: string): string {
   return text
+    .replace(/\r\n|\r/g, '\n')
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
     .replace(/\n/g, '\\n');
 }
 
-/** RFC 5545 line folding: lines must not exceed 75 octets */
+const utf8Encoder = new TextEncoder();
+
+/** RFC 5545 line folding: lines must not exceed 75 UTF-8 octets, splitting only on code points */
 function foldLine(line: string): string {
-  if (line.length <= 75) return line;
+  if (utf8Encoder.encode(line).byteLength <= 75) return line;
   const result: string[] = [];
-  let pos = 0;
-  result.push(line.slice(0, 75));
-  pos = 75;
-  while (pos < line.length) {
-    result.push(' ' + line.slice(pos, pos + 74));
-    pos += 74;
+  let chunk = '';
+  let chunkBytes = 0;
+  let limit = 75;
+  for (const ch of line) {
+    const chBytes = utf8Encoder.encode(ch).byteLength;
+    if (chunkBytes + chBytes > limit && chunk.length > 0) {
+      result.push(result.length === 0 ? chunk : ' ' + chunk);
+      chunk = ch;
+      chunkBytes = chBytes;
+      limit = 74;
+    } else {
+      chunk += ch;
+      chunkBytes += chBytes;
+    }
+  }
+  if (chunk.length > 0) {
+    result.push(result.length === 0 ? chunk : ' ' + chunk);
   }
   return result.join(CRLF);
 }

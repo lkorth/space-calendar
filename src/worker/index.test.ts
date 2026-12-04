@@ -584,3 +584,53 @@ describe('usage recording', () => {
     expect(writeDataPoint).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('worker caching and validation edge cases', () => {
+  it('does not emit public max-age=3600 Cache-Control when a live category returns cache: false', async () => {
+    // When Launch Library 2 returns 429, launchesCategory returns { events: [], cache: false }.
+    // Skipping caches.default.put is not enough if Cache-Control still tells proxies/clients to cache 1h.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 429 })));
+    try {
+      const env = makeEnv();
+      const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+      const res = await worker.fetch(makeRequest('https://space-calendar.workers.dev/feed.ics?c=launches'), env, ctx);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Cache-Control')).not.toMatch(/max-age=[1-9]/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('matches If-None-Match when the cached response ETag is weakened (W/"...")', async () => {
+    // RFC 9110 weak comparison strips W/ from both validators, not only from If-None-Match.
+    const cached = new Response('CACHED_ICS', { headers: { ETag: 'W/"abc123"' } });
+    (caches.default.match as ReturnType<typeof vi.fn>).mockResolvedValue(cached);
+    const res = await worker.fetch(
+      new Request('https://space-calendar.workers.dev/feed.ics?c=moon-phases', {
+        headers: { 'If-None-Match': 'W/"abc123"' },
+      }),
+      makeEnv(),
+      { waitUntil: vi.fn() } as unknown as ExecutionContext,
+    );
+    expect(res.status).toBe(304);
+  });
+
+  it('rejects cross-hemisphere aurora category and latitude combinations', async () => {
+    // aurora-australis with a northern latitude (+45) or aurora with a southern latitude (-45)
+    // currently passes the lat/hemi check and serves contradictory aurora alerts.
+    const env = makeEnv({ 'aurora-australis:45': '[]', 'aurora:-45': '[]' });
+    const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+    const northAustralis = await worker.fetch(
+      makeRequest('https://space-calendar.workers.dev/feed.ics?c=aurora-australis&lat=45'),
+      env,
+      ctx,
+    );
+    const southBorealis = await worker.fetch(
+      makeRequest('https://space-calendar.workers.dev/feed.ics?c=aurora&lat=-45&hemi=south'),
+      env,
+      ctx,
+    );
+    expect(northAustralis.status).toBe(400);
+    expect(southBorealis.status).toBe(400);
+  });
+});

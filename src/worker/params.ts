@@ -83,20 +83,39 @@ export function normalizeTimezone(raw: string | undefined): string | undefined {
  *  merge the recovered pairs in. A genuinely supplied parameter always wins, and a value
  *  is only split when every fragment after the first looks like `key=value`, so a real
  *  value containing "&" is left alone. */
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export function recoverEmbeddedParams(searchParams: URLSearchParams): URLSearchParams {
-  const out = new URLSearchParams(searchParams);
+  const explicitKeys = new Set(searchParams.keys());
+  const out = new URLSearchParams();
+  const recovered: Array<[string, string]> = [];
   for (const [key, value] of searchParams) {
-    if (!value.includes('&')) continue;
+    if (!value.includes('&')) {
+      out.append(key, value);
+      continue;
+    }
 
     const [head, ...tail] = value.split('&');
     const fragments = tail.map((f) => PARAM_FRAGMENT.exec(f));
-    if (fragments.some((f) => f === null)) continue;
+    if (fragments.some((f) => f === null)) {
+      out.append(key, value);
+      continue;
+    }
 
-    out.set(key, head!);
+    out.append(key, safeDecode(head!));
     for (const fragment of fragments) {
       const [, name, embedded] = fragment!;
-      if (!out.has(name!)) out.set(name!, embedded!);
+      recovered.push([name!, safeDecode(embedded!)]);
     }
+  }
+  for (const [name, embedded] of recovered) {
+    if (!explicitKeys.has(name) && !out.has(name)) out.set(name, embedded);
   }
   return out;
 }
@@ -116,21 +135,31 @@ function parseHemisphere(raw: string | null): Hemisphere {
   return value === 's' || value === 'south' || value === 'southern' ? 'southern' : 'northern';
 }
 
-function parseLat(raw: string | null): number | undefined {
+function parseStrictNumber(raw: string | null): number | undefined {
   if (raw === null) return undefined;
-  const parsed = parseFloat(raw);
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function parseLat(raw: string | null): number | undefined {
+  const parsed = parseStrictNumber(raw);
   // A non-numeric lat is treated as absent rather than NaN, which would otherwise fail
   // the hemisphere cross-check in the worker and 400 an otherwise valid subscription.
   // Out of range is absent too, like lon — which also bounds the cache key's lat.
-  return Number.isFinite(parsed) && Math.abs(parsed) <= 90 ? Math.round(parsed) : undefined;
+  if (parsed === undefined || Math.abs(parsed) > 90) return undefined;
+  const rounded = Math.round(parsed);
+  return rounded === 0 ? 0 : rounded;
 }
 
 /** Rounded to a whole degree like lat, which keeps the location in the URL coarse (~100 km).
  *  Anything unusable is treated as absent so the category falls back to the tz estimate. */
 function parseLon(raw: string | null): number | undefined {
-  if (raw === null) return undefined;
-  const parsed = parseFloat(raw);
-  return Number.isFinite(parsed) && Math.abs(parsed) <= 180 ? Math.round(parsed) : undefined;
+  const parsed = parseStrictNumber(raw);
+  if (parsed === undefined || Math.abs(parsed) > 180) return undefined;
+  const rounded = Math.round(parsed);
+  return rounded === 0 ? 0 : rounded;
 }
 
 /** An unknown club never contributes events, so it is treated as absent. That also bounds

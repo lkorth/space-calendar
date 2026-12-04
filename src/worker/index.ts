@@ -63,6 +63,12 @@ async function serveFeed(
     if (latIsNorth !== (params.hemisphere === 'northern')) {
       return reply(new Response('Hemisphere and latitude do not match', { status: 400 }));
     }
+    if (
+      (latIsNorth && params.categories.includes('aurora-australis')) ||
+      (!latIsNorth && params.categories.includes('aurora'))
+    ) {
+      return reply(new Response('Aurora category and latitude hemisphere do not match', { status: 400 }));
+    }
   }
 
   if (isFixedOffsetTimezone(params.tz)) {
@@ -80,13 +86,14 @@ async function serveFeed(
     const { events, cache } = await fetchEvents(params, env);
     const calName = buildCalName(params.categories);
 
+    const cacheControl = cache ? 'public, max-age=3600' : 'no-store';
     let response: Response;
     if (url.pathname === '/feed.json') {
       const json = JSON.stringify({ name: calName, events });
       response = new Response(json, {
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'public, max-age=3600',
+          'Cache-Control': cacheControl,
           'Access-Control-Allow-Origin': '*',
           ETag: await etagFor(json),
         },
@@ -96,7 +103,7 @@ async function serveFeed(
       response = new Response(ics, {
         headers: {
           'Content-Type': 'text/calendar; charset=utf-8',
-          'Cache-Control': 'public, max-age=3600',
+          'Cache-Control': cacheControl,
           'Content-Disposition': 'attachment; filename="space-calendar.ics"',
           ETag: await etagFor(ics),
         },
@@ -191,11 +198,12 @@ function notModifiedIfMatched(request: Request, response: Response): Response {
 
   const ifNoneMatch = request.headers.get('If-None-Match');
   if (!ifNoneMatch) return response;
-  // A client may send several validators, and a cache may have weakened ours in transit.
+  // A client may send several validators, and a cache may have weakened either ours or theirs.
+  const normalizedEtag = etag.replace(/^W\//, '');
   const matched = ifNoneMatch
     .split(',')
     .map((v) => v.trim().replace(/^W\//, ''))
-    .some((v) => v === etag || v === '*');
+    .some((v) => v === normalizedEtag || v === '*');
   if (!matched) return response;
 
   const headers = new Headers(response.headers);
