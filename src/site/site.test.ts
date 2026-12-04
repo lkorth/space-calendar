@@ -4,8 +4,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 import { STATIC_CATEGORIES, LIVE_CATEGORIES } from '../shared/models.ts';
 import { TYPES, parseOptions, readLink } from '../shared/wall-calendar/options.ts';
+import { moonPhase } from '../shared/wall-calendar/sky.ts';
 
 // Both aurora slugs are represented by a single checkbox; getAuroraSlug() maps
 // it to 'aurora' or 'aurora-australis' based on hemisphere.
@@ -632,6 +634,38 @@ describe('configurator location', () => {
       const wrangler = readFileSync('wrangler.toml', 'utf-8');
       // events.ts imports ../shower-visibility.ts, which is outside watch_dir = "src/shared/wall-calendar"
       expect(wrangler).not.toMatch(/watch_dir\s*=\s*"src\/shared\/wall-calendar"/);
+    });
+  });
+
+  describe('curated occultations.yaml astronomical consistency', () => {
+    interface OccultationRow {
+      date: string;
+      target: string;
+      disappear: string;
+      description: string;
+    }
+    const rows = parseYaml(readFileSync('occultations.yaml', 'utf-8')) as OccultationRow[];
+
+    it('matches the actual lunar phase (waxing/waning and illumination) on each occultation date', () => {
+      for (const row of rows) {
+        const ms = Date.parse(`${row.date}T${row.disappear}:00Z`);
+        const { fraction, waxing } = moonPhase(ms);
+        const desc = row.description.toLowerCase();
+        if (desc.includes('waning')) {
+          expect(waxing, `${row.date} ${row.target} claims waning`).toBe(false);
+        }
+        if (desc.includes('waxing')) {
+          expect(waxing, `${row.date} ${row.target} claims waxing`).toBe(true);
+        }
+        const pctMatch = /(\d+)%\s+illuminated/.exec(desc);
+        if (pctMatch) {
+          const claimed = Number(pctMatch[1]);
+          expect(
+            Math.abs(fraction * 100 - claimed),
+            `${row.date} ${row.target}: claimed ${claimed}% illuminated, actual ${(fraction * 100).toFixed(0)}%`,
+          ).toBeLessThan(15);
+        }
+      }
     });
   });
 });

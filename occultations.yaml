@@ -15,89 +15,74 @@
 
 # ── 2026 ────────────────────────────────────────────────────────────────────
 
-- date: "2026-02-02"
+- date: "2026-02-03"
   target: "Regulus"
   type: "star"
   magnitude: 1.4
   visibility: "Eastern North America, including the eastern United States and eastern Canada"
-  disappear: "08:45"
-  reappear: "09:40"
+  disappear: "01:05"
+  reappear: "02:05"
   description: >
-    The just-past-full Moon (98% illuminated) passes in front of Regulus, the brightest
-    star in Leo. The event occurs in daylight for much of the eastern US — use binoculars
-    to find the Moon in the blue sky and watch Regulus blink out at the Moon's dark limb.
+    The just-past-full waning gibbous Moon (98% illuminated) passes in front of Regulus,
+    the brightest star in Leo, during the evening of February 2 in eastern North America.
+    Regulus vanishes behind the Moon's bright limb and reappears suddenly from the thin
+    dark limb. Binoculars or a small telescope help cut through the bright moonlight.
   url: "https://www.skyandtelescope.com/observing/sky-at-a-glance/"
 
 - date: "2026-04-25"
   target: "Regulus"
   type: "star"
   magnitude: 1.4
-  visibility: "Central and eastern North America, parts of Europe"
-  disappear: "05:10"
-  reappear: "06:05"
+  visibility: "Eastern North America and the Caribbean (in daylight farther west)"
+  disappear: "23:15"
+  reappear: "00:45"
   description: >
-    The waning gibbous Moon (67% illuminated) occults Regulus in the pre-dawn sky.
-    Regulus vanishes behind the Moon's bright limb and reappears from the dark limb,
-    making the reappearance sudden and dramatic. Best viewed from a dark site before
-    morning twilight brightens the sky.
+    The waxing gibbous Moon (70% illuminated) occults Regulus at dusk on April 25 in
+    eastern North America and the Caribbean. Farther west it happens in daylight. Regulus
+    vanishes suddenly behind the Moon's unlit dark limb and reappears from the bright limb
+    about an hour later.
   url: "https://www.skyandtelescope.com/observing/sky-at-a-glance/"
 
 - date: "2026-06-17"
   target: "Venus"
   type: "planet"
   magnitude: -4.5
-  visibility: "Contiguous United States, Canada, Brazil, and Venezuela"
-  disappear: "20:10"
-  reappear: "21:05"
+  visibility: "Contiguous United States and southern Canada"
+  disappear: "17:55"
+  reappear: "20:20"
   description: >
-    One of the year's most striking events: the crescent Moon (14% illuminated) covers
-    brilliant Venus in the evening sky. Venus shines at magnitude −4.5, making it
-    visible even in twilight. Watch for Venus to disappear behind the Moon's dark limb
-    and reappear dramatically from the bright limb. This is a naked-eye event — no
-    equipment needed, though binoculars enhance the view considerably.
+    The crescent Moon (11% illuminated) covers brilliant Venus in the afternoon sky over
+    the United States and southern Canada, with the Sun still high. Venus shines at
+    magnitude −4.5, bright enough to find in daylight beside the Moon with binoculars.
+    Venus disappears behind the Moon's dark limb and reappears from the bright limb.
+    Keep the Sun out of the field of view of any binoculars or telescope.
   url: "https://eclipse.gsfc.nasa.gov/SKYCAL/SKYCAL.html"
 
 - date: "2026-09-14"
   target: "Venus"
   type: "planet"
   magnitude: -4.2
-  visibility: "Europe, North Africa, and the Middle East"
-  disappear: "14:30"
-  reappear: "15:25"
+  visibility: "The Middle East, North Africa, and eastern Europe (low in the east farther west)"
+  disappear: "08:40"
+  reappear: "10:00"
   description: >
-    A daytime occultation of Venus by the crescent Moon, visible from Europe, North
-    Africa, and the Middle East. Venus at magnitude −4.2 is bright enough to spot with
-    binoculars in a blue sky near the Moon. The event occurs in the afternoon, so the
-    Moon and Venus will be well above the horizon for the visibility region.
+    A daytime occultation of Venus by the waxing crescent Moon in the morning sky. Venus
+    at magnitude −4.2 is bright enough to spot with binoculars in a blue sky near the Moon.
+    The pair is highest from the Middle East. In western Europe the Moon has only just
+    risen, so a clear eastern horizon is needed.
   url: "https://eclipse.gsfc.nasa.gov/SKYCAL/SKYCAL.html"
 
 - date: "2026-10-06"
   target: "Jupiter"
   type: "planet"
-  magnitude: -2.9
-  visibility: "Most of North America (excluding the far western US), northern Cuba"
-  disappear: "05:15"
-  reappear: "06:20"
+  magnitude: -1.9
+  visibility: "Eastern North America and Cuba"
+  disappear: "07:40"
+  reappear: "08:45"
   description: >
-    The waning gibbous Moon (96% illuminated) covers Jupiter in the pre-dawn sky.
-    Jupiter shines at magnitude −2.9 near opposition, making it one of the brightest
-    objects in the sky. Disappearance occurs at the Moon's bright limb and reappearance
-    at the dark limb — the sudden reappearance is particularly dramatic. Observers with
-    small telescopes can watch Jupiter's moons emerge one by one as the planet reappears.
-  url: "https://eclipse.gsfc.nasa.gov/SKYCAL/SKYCAL.html"
-
-# ── 2027 ────────────────────────────────────────────────────────────────────
-
-- date: "2027-01-13"
-  target: "Mars"
-  type: "planet"
-  magnitude: -1.1
-  visibility: "Europe, North Africa"
-  disappear: "22:50"
-  reappear: "23:45"
-  description: >
-    The waxing crescent Moon occults Mars in the evening sky for observers across
-    Europe and North Africa. Mars is near opposition and shining at magnitude −1.1,
-    making it an unmistakably bright reddish-orange object. The dark-limb disappearance
-    is visible to the naked eye.
+    The waning crescent Moon (20% illuminated) covers Jupiter in the pre-dawn sky, low in
+    the east soon after moonrise. Jupiter shines at magnitude −1.9, an easy naked-eye
+    target beside the slim lunar crescent. Disappearance occurs at the Moon's sunlit limb
+    and reappearance at the dark limb. With a small telescope you can watch Jupiter's
+    Galilean moons emerge one by one as the planet reappears.
   url: "https://eclipse.gsfc.nasa.gov/SKYCAL/SKYCAL.html"

@@ -75,19 +75,3 @@
     field of view, and a small telescope will show Jupiter's cloud bands and
     four Galilean moons alongside Mars's reddish disk.
   url: "https://in-the-sky.org/news.php?id=20261115_20_100"
-
-# ── 2027 ────────────────────────────────────────────────────────────────────
-
-- date: "2027-07-01"
-  bodies: ["Venus", "Jupiter"]
-  separation: 3.5
-  sky: "morning"
-  look: "Look east before dawn"
-  mag1: -4.0
-  mag2: -2.1
-  description: >
-    Venus and Jupiter appear together in the morning sky, separated by about
-    3.5°. Both planets rise well before the Sun, making this an easy naked-eye
-    event from a clear eastern horizon. The two brightest planets make a
-    striking pair against the pre-dawn sky.
-  url: "https://science.nasa.gov/solar-system/skywatching/"
