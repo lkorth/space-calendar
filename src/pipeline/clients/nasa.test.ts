@@ -88,6 +88,18 @@ describe('fetchLunarEclipses', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }));
     await expect(fetchLunarEclipses(2026)).rejects.toThrow('503');
   });
+
+  it('filters by UT year rather than Terrestrial Time year across the New Year boundary', async () => {
+    // 2027 Jan 01 00:00:30 TT minus 75s Delta-T = 2026-12-31T23:59:15Z (UT year 2026).
+    // fetchSolarEclipses filters by UT year, whereas fetchLunarEclipses filters by TT year.
+    const boundary = '09799   2027 Jan 01  00:00:30     75    400  140   P   a-   0.5000  1.5000  0.5000  261.0  100.0    -      10N   45E\n';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, text: () => Promise.resolve(boundary) }));
+    const in2026 = await fetchLunarEclipses(2026);
+    const in2027 = await fetchLunarEclipses(2027);
+    expect(in2026).toHaveLength(1);
+    expect(in2026[0]?.greatest).toBe('2026-12-31T23:59:00Z');
+    expect(in2027).toHaveLength(0);
+  });
 });
 
 describe('eclipseVisibility', () => {

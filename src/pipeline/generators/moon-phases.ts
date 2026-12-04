@@ -80,6 +80,23 @@ export function buildFullMoonTitle(name: string, blueMoon: boolean, superMoon: b
   return title;
 }
 
+/** Interpolate daily 00:00 UTC Moon distances to the exact Full Moon timestamp. A quadratic
+ *  through three days follows the curve near perigee, where a straight line between two days
+ *  overestimates the distance by up to ~200 km — enough to flip a Supermoon at the threshold. */
+export function interpolateMoonDistance(dt: Date, moonDistances: Record<string, number>): number | undefined {
+  const dayAt = (offset: number) =>
+    moonDistances[new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate() + offset)).toISOString().slice(0, 10)];
+  const d0 = dayAt(0);
+  if (d0 === undefined) return undefined;
+  const d1 = dayAt(1);
+  if (d1 === undefined) return d0;
+  const t = (dt.getUTCHours() * 3600 + dt.getUTCMinutes() * 60 + dt.getUTCSeconds()) / 86400;
+  const d2 = dayAt(2);
+  if (d2 === undefined) return d0 + (d1 - d0) * t;
+  // Lagrange polynomial through (0, d0), (1, d1), (2, d2).
+  return (d0 * (t - 1) * (t - 2)) / 2 - d1 * t * (t - 2) + (d2 * t * (t - 1)) / 2;
+}
+
 export const moonPhasesGenerator: Generator = {
   slug: 'moon-phases',
   schedule: 'monthly',
@@ -113,7 +130,7 @@ export const moonPhasesGenerator: Generator = {
       const month = dt.getUTCMonth() + 1;
       const name = getFullMoonName(i, harvestMoonIndex, month);
       const blueMoon = blueMoons[i]!;
-      const distKm = moonDistances[dt.toISOString().slice(0, 10)];
+      const distKm = interpolateMoonDistance(dt, moonDistances);
       const superMoon = distKm !== undefined && distKm <= SUPERMOON_THRESHOLD_KM;
 
       events.push({

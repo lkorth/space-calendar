@@ -93,7 +93,7 @@ export async function fetchLunarEclipses(year: number): Promise<LunarEclipse[]> 
     if (parts.length < 16) continue;
 
     const lineYear = parseInt(parts[1] ?? '', 10);
-    if (lineYear !== year) continue;
+    if (Math.abs(lineYear - year) > 1) continue;
 
     const month = MONTH_MAP[parts[2] ?? ''];
     const day = parseInt(parts[3] ?? '', 10);
@@ -107,7 +107,9 @@ export async function fetchLunarEclipses(year: number): Promise<LunarEclipse[]> 
 
     if (!month || isNaN(day) || !time || isNaN(deltaT)) continue;
 
-    const middle = Date.UTC(year, month - 1, day, Number(time[1]), Number(time[2]), Number(time[3]) - deltaT);
+    const middle = Date.UTC(lineYear, month - 1, day, Number(time[1]), Number(time[2]), Number(time[3]) - deltaT);
+    const utDate = new Date(middle);
+    if (utDate.getUTCFullYear() !== year) continue;
     const greatest = isoMinute(middle);
     const contact = (durationMin: number, side: 1 | -1) => isoMinute(middle + (side * durationMin * 60_000) / 2);
     const p1 = contact(penDur, -1);
@@ -117,7 +119,22 @@ export async function fetchLunarEclipses(year: number): Promise<LunarEclipse[]> 
     const u2 = totDur > 0 ? contact(totDur, -1) : undefined;
     const u3 = totDur > 0 ? contact(totDur, 1) : undefined;
 
-    results.push({ year, month, day, greatest, type, penumbralDuration: penDur, p1, u1, u2, u3, u4, p4, geoLng });
+    const catalogSameYear = lineYear === year;
+    results.push({
+      year,
+      month: catalogSameYear ? month : utDate.getUTCMonth() + 1,
+      day: catalogSameYear ? day : utDate.getUTCDate(),
+      greatest,
+      type,
+      penumbralDuration: penDur,
+      p1,
+      u1,
+      u2,
+      u3,
+      u4,
+      p4,
+      geoLng,
+    });
   }
 
   return results;

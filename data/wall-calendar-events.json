@@ -1,7 +1,7 @@
 [
   {
     "uid": "moon-phase-2026-01-03T10:03:00.000Z@space-calendar",
-    "title": "🌕 Full Moon — Wolf Moon (Supermoon)",
+    "title": "🌕 Full Moon — Wolf Moon",
     "start": "2026-01-03T10:03:00.000Z",
     "end": "2026-01-03T10:03:00.000Z",
     "allDay": false,
@@ -349,10 +349,10 @@
     "category": "moon-phases"
   },
   {
-    "uid": "opposition-saturn-2026-10-05@space-calendar",
+    "uid": "opposition-saturn-2026-10-04@space-calendar",
     "title": "🔭 Saturn at Opposition — Closest & Brightest",
-    "start": "2026-10-05",
-    "end": "2026-10-06",
+    "start": "2026-10-04",
+    "end": "2026-10-05",
     "allDay": true,
     "description": "",
     "category": "oppositions"
@@ -404,7 +404,7 @@
   },
   {
     "uid": "moon-phase-2026-11-24T14:54:00.000Z@space-calendar",
-    "title": "🌕 Full Moon — Beaver Moon",
+    "title": "🌕 Full Moon — Beaver Moon (Supermoon)",
     "start": "2026-11-24T14:54:00.000Z",
     "end": "2026-11-24T14:54:00.000Z",
     "allDay": false,
@@ -412,10 +412,10 @@
     "category": "moon-phases"
   },
   {
-    "uid": "opposition-uranus-2026-11-26@space-calendar",
+    "uid": "opposition-uranus-2026-11-25@space-calendar",
     "title": "🔭 Uranus at Opposition — Closest & Brightest",
-    "start": "2026-11-26",
-    "end": "2026-11-27",
+    "start": "2026-11-25",
+    "end": "2026-11-26",
     "allDay": true,
     "description": "",
     "category": "oppositions"
@@ -520,10 +520,10 @@
     "category": "oppositions"
   },
   {
-    "uid": "opposition-mars-2027-02-20@space-calendar",
+    "uid": "opposition-mars-2027-02-19@space-calendar",
     "title": "🔭 Mars at Opposition — Closest & Brightest",
-    "start": "2027-02-20",
-    "end": "2027-02-21",
+    "start": "2027-02-19",
+    "end": "2027-02-20",
     "allDay": true,
     "description": "",
     "category": "oppositions"
@@ -553,7 +553,7 @@
   },
   {
     "uid": "moon-phase-2027-02-20T23:24:00.000Z@space-calendar",
-    "title": "🌕 Full Moon — Snow Moon (Supermoon)",
+    "title": "🌕 Full Moon — Snow Moon",
     "start": "2027-02-20T23:24:00.000Z",
     "end": "2027-02-20T23:24:00.000Z",
     "allDay": false,
@@ -805,10 +805,10 @@
     "category": "solstices-equinoxes"
   },
   {
-    "uid": "opposition-neptune-2027-09-29@space-calendar",
+    "uid": "opposition-neptune-2027-09-28@space-calendar",
     "title": "🔭 Neptune at Opposition — Closest & Brightest",
-    "start": "2027-09-29",
-    "end": "2027-09-30",
+    "start": "2027-09-28",
+    "end": "2027-09-29",
     "allDay": true,
     "description": "",
     "category": "oppositions"

@@ -104,13 +104,11 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
 }
 
 function addSeconds(isoBase: string, sec: number): string {
-  const d = new Date(isoBase);
-  d.setSeconds(d.getSeconds() + sec);
-  return d.toISOString().replace(/\.\d+Z$/, 'Z');
+  return new Date(Date.parse(isoBase) + sec * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
 }
 
-function hhmmToISO(date: string, hhmm: string): string {
-  return `${date}T${hhmm}:00Z`;
+function toISOSeconds(ms: number): string {
+  return new Date(Math.round(ms / 1000) * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
 }
 
 export async function fetchEclipsePath(
@@ -137,10 +135,10 @@ export async function fetchEclipsePath(
     if (p.length < 14) continue;
     if (!/^\d{2}:\d{2}$/.test(p[0]!)) continue;
 
-    // Column layout depends on whether the northern limit is on Earth.
-    // Normal:  time N_latDeg N_latMin N_lonDeg N_lonMin S_latDeg S_latMin S_lonDeg S_lonMin C_latDeg C_latMin C_lonDeg C_lonMin ratio alt az width dur
-    // Off-Earth N: time - - S_latDeg S_latMin S_lonDeg S_lonMin C_latDeg C_latMin C_lonDeg C_lonMin ratio alt az width dur
-    const off = (p[1] === '-' && p[2] === '-') ? 7 : 9;
+    // The final 9 columns are always the central line + geometry regardless of whether
+    // the northern limit, southern limit, or both are off Earth ("- -"):
+    // C_latDeg(+0) C_latMin(+1) C_lonDeg(+2) C_lonMin(+3) ratio(+4) alt(+5) az(+6) width(+7) dur(+8)
+    const off = p.length - 9;
 
     try {
       const lat = toDecimal(p[off]!, p[off + 1]!);
@@ -162,26 +160,76 @@ export function matchCitiesToPath(
 ): PathLocation[] {
   if (points.length === 0) return [];
 
+  // Assign absolute UTC timestamps along the path, advancing by +1 day when HH:MM crosses 00:00 UTC.
+  const baseDayMs = Date.parse(`${eclipseDateStr}T00:00:00Z`);
+  const timed: Array<PathPoint & { ms: number }> = [];
+  let dayOffset = 0;
+  let prevMin = -1;
+  for (const pt of points) {
+    const [hh, mm] = pt.utcHHMM.split(':').map(Number);
+    const min = hh! * 60 + mm!;
+    if (prevMin >= 0 && min < prevMin - 720) dayOffset += 1;
+    prevMin = min;
+    timed.push({ ...pt, ms: baseDayMs + (dayOffset * 1440 + min) * 60_000 });
+  }
+
   const results: PathLocation[] = [];
   for (const { city, country, lat, lon } of CITIES) {
     let minDist = Infinity;
-    let nearest: PathPoint | null = null;
+    let bestMs = 0;
+    let bestWidthKm = 0;
+    let bestDurationSec = 0;
 
-    for (const pt of points) {
-      const d = haversineKm(lat, lon, pt.lat, pt.lon);
-      if (d < minDist) { minDist = d; nearest = pt; }
+    if (timed.length === 1) {
+      const pt = timed[0]!;
+      minDist = haversineKm(lat, lon, pt.lat, pt.lon);
+      bestMs = pt.ms;
+      bestWidthKm = pt.widthKm;
+      bestDurationSec = pt.durationSec;
+    } else {
+      // Check perpendicular distance to each segment between consecutive path samples so
+      // cities inside the shadow path between 2-minute NASA vertices are not missed.
+      for (let i = 0; i < timed.length - 1; i++) {
+        const a = timed[i]!;
+        const b = timed[i + 1]!;
+        // Skip antimeridian-wrapping interpolation artifacts; fall back to endpoint check.
+        const dLonSeg = b.lon - a.lon;
+        let t = 0;
+        if (Math.abs(dLonSeg) <= 180) {
+          const cosLat = Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
+          const dx = dLonSeg * cosLat;
+          const dy = b.lat - a.lat;
+          const len2 = dx * dx + dy * dy;
+          if (len2 > 0) {
+            const px = (lon - a.lon) * cosLat;
+            const py = lat - a.lat;
+            t = Math.max(0, Math.min(1, (px * dx + py * dy) / len2));
+          }
+        } else {
+          t = haversineKm(lat, lon, b.lat, b.lon) < haversineKm(lat, lon, a.lat, a.lon) ? 1 : 0;
+        }
+        const projLat = a.lat + t * (b.lat - a.lat);
+        const projLon = a.lon + t * (b.lon - a.lon);
+        const d = haversineKm(lat, lon, projLat, projLon);
+        if (d < minDist) {
+          minDist = d;
+          bestMs = a.ms + t * (b.ms - a.ms);
+          bestWidthKm = a.widthKm + t * (b.widthKm - a.widthKm);
+          bestDurationSec = Math.round(a.durationSec + t * (b.durationSec - a.durationSec));
+        }
+      }
     }
 
-    if (!nearest || minDist > nearest.widthKm / 2) continue;
+    if (minDist > bestWidthKm / 2) continue;
 
-    const centralUTC = hhmmToISO(eclipseDateStr, nearest.utcHHMM);
-    const halfSec = Math.round(nearest.durationSec / 2);
+    const centralUTC = toISOSeconds(bestMs);
+    const halfSec = Math.round(bestDurationSec / 2);
     results.push({
       city, country,
       centralUTC,
       c2UTC: addSeconds(centralUTC, -halfSec),
       c3UTC: addSeconds(centralUTC, halfSec),
-      durationSec: nearest.durationSec,
+      durationSec: bestDurationSec,
     });
   }
 

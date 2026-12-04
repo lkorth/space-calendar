@@ -1,19 +1,19 @@
 [
   {
-    "uid": "opposition-saturn-2026-10-05@space-calendar",
+    "uid": "opposition-saturn-2026-10-04@space-calendar",
     "title": "🔭 Saturn at Opposition — Closest & Brightest",
-    "start": "2026-10-05",
-    "end": "2026-10-06",
+    "start": "2026-10-04",
+    "end": "2026-10-05",
     "allDay": true,
     "description": "Saturn rises at sunset and is visible all night — the ringed planet at its closest and brightest. Even a 30× telescope clearly shows the rings, separated from the disk by the dark Cassini Division. The moon Titan is visible as a faint golden point nearby.\n\nSaturn's ring tilt changes over its 29-year orbit, ranging from nearly edge-on (rings barely a line) to tilted at 27° (rings at their most spectacular). In 2025 the rings passed through edge-on and are now opening again — check the current ring tilt to know what the eyepiece view will show.",
     "url": "https://solarsystem.nasa.gov/planets/saturn/overview/",
     "category": "oppositions"
   },
   {
-    "uid": "opposition-uranus-2026-11-26@space-calendar",
+    "uid": "opposition-uranus-2026-11-25@space-calendar",
     "title": "🔭 Uranus at Opposition — Closest & Brightest",
-    "start": "2026-11-26",
-    "end": "2026-11-27",
+    "start": "2026-11-25",
+    "end": "2026-11-26",
     "allDay": true,
     "description": "Uranus reaches its closest point to Earth this year at around magnitude 5.7 — right at the limit of naked-eye detection from a truly dark site, but an easy binocular target. It appears as a steady blue-green point distinct from background stars (which twinkle; Uranus does not). A telescope at 100× or more reveals a small, pale aqua disk about 3.7 arcseconds across.\n\nUranus was the first planet discovered with a telescope — William Herschel spotted it in 1781, initially mistaking it for a comet. Opposition is the best time of year to find it.",
     "url": "https://solarsystem.nasa.gov/planets/uranus/overview/",
@@ -30,10 +30,10 @@
     "category": "oppositions"
   },
   {
-    "uid": "opposition-mars-2027-02-20@space-calendar",
+    "uid": "opposition-mars-2027-02-19@space-calendar",
     "title": "🔭 Mars at Opposition — Closest & Brightest",
-    "start": "2027-02-20",
-    "end": "2027-02-21",
+    "start": "2027-02-19",
+    "end": "2027-02-20",
     "allDay": true,
     "description": "Mars rises at sunset and is visible all night — the Red Planet at its closest to Earth in this two-year cycle. Look for its unmistakable reddish-orange color, distinctly warmer than any star nearby. Through a small telescope on steady nights: dark basaltic plains, one or both polar ice caps, and the largest surface features.\n\nMars oppositions vary dramatically. Perihelic oppositions (when Mars is also near perihelion) bring it within 56 million km with a disk up to 25 arcseconds across. Aphelic oppositions keep it near 100 million km with a disk under 14 arcseconds. Check the angular diameter for this year to calibrate expectations — but any opposition is the best Mars will look for the next two years.",
     "url": "https://solarsystem.nasa.gov/planets/mars/overview/",
@@ -70,10 +70,10 @@
     "category": "oppositions"
   },
   {
-    "uid": "opposition-neptune-2027-09-29@space-calendar",
+    "uid": "opposition-neptune-2027-09-28@space-calendar",
     "title": "🔭 Neptune at Opposition — Closest & Brightest",
-    "start": "2027-09-29",
-    "end": "2027-09-30",
+    "start": "2027-09-28",
+    "end": "2027-09-29",
     "allDay": true,
     "description": "Neptune reaches opposition — its closest approach to Earth this year, still nearly 4.4 billion km away. At magnitude ~7.8 it's invisible to the naked eye; binoculars show it as an extremely faint blue-grey point. A telescope at 150× or more reveals a tiny disk about 2.3 arcseconds across.\n\nNeptune moves so slowly (one full orbit in 165 years) that a star chart is essential to distinguish it from background stars. It was discovered in 1846 through pure mathematical prediction, the first planet found by calculation rather than observation.",
     "url": "https://solarsystem.nasa.gov/planets/neptune/overview/",

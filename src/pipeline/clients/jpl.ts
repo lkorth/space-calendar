@@ -40,8 +40,10 @@ async function fetchElongation(
     COMMAND: bodyId,
     EPHEM_TYPE: 'OBSERVER',
     CENTER: '500@399',
-    START_TIME: `${year}-Jan-01`,
-    STOP_TIME: `${year}-Dec-31`,
+    // Pad ±1 day and sample at 12:00 UTC so Jan 1 / Dec 31 peaks are flanked and
+    // afternoon UTC oppositions/elongations aren't shifted 1 day late.
+    START_TIME: `${year - 1}-Dec-31 12:00`,
+    STOP_TIME: `${year + 1}-Jan-01 12:00`,
     STEP_SIZE: '1d',
     QUANTITIES: '23',
     OBJ_DATA: 'NO',
@@ -59,8 +61,8 @@ async function fetchElongation(
 
   const entries: EphemerisEntry[] = [];
   for (const line of lines.slice(soe + 1, eoe)) {
-    // Format: " 2026-Jan-10 00:00     179.5072 /L"
-    const match = line.match(/(\d{4}-\w{3}-\d{2})\s+\d{2}:\d{2}\s+([\d.]+)\s+\/([TL])/);
+    // Format: " 2026-Jan-10 00:00     179.5072 /L" (or "/*" at exact 0°/180°)
+    const match = line.match(/(\d{4}-\w{3}-\d{2})\s+\d{2}:\d{2}\s+([\d.]+)\s+\/([TL*])/);
     if (!match) continue;
     const [, rawDate, elong, dir] = match;
     // Convert "2026-Jan-10" to "2026-01-10"
@@ -68,7 +70,8 @@ async function fetchElongation(
       /(\d{4})-(\w{3})-(\d{2})/,
       (_, y, m, d) => `${y}-${String(MONTH_NUM[m] ?? 1).padStart(2, '0')}-${d}`,
     );
-    entries.push({ date, elongation: parseFloat(elong!), direction: dir as 'T' | 'L' });
+    const direction: 'T' | 'L' = dir === 'T' ? 'T' : 'L';
+    entries.push({ date, elongation: parseFloat(elong!), direction });
   }
   return entries;
 }
@@ -92,7 +95,7 @@ export async function fetchMoonDistances(year: number): Promise<Record<string, n
     EPHEM_TYPE: 'OBSERVER',
     CENTER: '500@399',       // geocentric Earth
     START_TIME: `${year}-Jan-01`,
-    STOP_TIME: `${year}-Dec-31`,
+    STOP_TIME: `${year + 1}-Jan-02`,
     STEP_SIZE: '1d',
     QUANTITIES: '20',        // observer range & range-rate (AU)
     OBJ_DATA: 'NO',
@@ -146,12 +149,18 @@ const INNER_PLANETS = [
 /** Find opposition dates from a daily elongation series (outer planets) */
 export function findOppositions(entries: EphemerisEntry[]): EphemerisEntry[] {
   const results: EphemerisEntry[] = [];
-  for (let i = 1; i < entries.length - 1; i++) {
-    const prev = entries[i - 1]!;
-    const curr = entries[i]!;
-    const next = entries[i + 1]!;
-    if (curr.elongation > prev.elongation && curr.elongation > next.elongation && curr.elongation > 170) {
-      results.push(curr);
+  let i = 1;
+  while (i < entries.length - 1) {
+    const val = entries[i]!.elongation;
+    if (val > entries[i - 1]!.elongation) {
+      let j = i;
+      while (j + 1 < entries.length - 1 && entries[j + 1]!.elongation === val) j++;
+      if (val > entries[j + 1]!.elongation && val > 170) {
+        results.push(entries[i]!);
+      }
+      i = j + 1;
+    } else {
+      i++;
     }
   }
   return results;
@@ -160,12 +169,18 @@ export function findOppositions(entries: EphemerisEntry[]): EphemerisEntry[] {
 /** Find greatest elongation dates from a daily elongation series (inner planets) */
 export function findGreatestElongations(entries: EphemerisEntry[], minElongation: number): EphemerisEntry[] {
   const results: EphemerisEntry[] = [];
-  for (let i = 1; i < entries.length - 1; i++) {
-    const prev = entries[i - 1]!;
-    const curr = entries[i]!;
-    const next = entries[i + 1]!;
-    if (curr.elongation > prev.elongation && curr.elongation > next.elongation && curr.elongation >= minElongation) {
-      results.push(curr);
+  let i = 1;
+  while (i < entries.length - 1) {
+    const val = entries[i]!.elongation;
+    if (val > entries[i - 1]!.elongation) {
+      let j = i;
+      while (j + 1 < entries.length - 1 && entries[j + 1]!.elongation === val) j++;
+      if (val > entries[j + 1]!.elongation && val >= minElongation) {
+        results.push(entries[i]!);
+      }
+      i = j + 1;
+    } else {
+      i++;
     }
   }
   return results;
@@ -173,10 +188,12 @@ export function findGreatestElongations(entries: EphemerisEntry[], minElongation
 
 export async function fetchPlanetaryEvents(year: number): Promise<PlanetaryEvent[]> {
   const events: PlanetaryEvent[] = [];
+  const prefix = `${year}-`;
 
   for (const planet of OUTER_PLANETS) {
     const entries = await fetchElongation(planet.id, year);
     for (const entry of findOppositions(entries)) {
+      if (!entry.date.startsWith(prefix)) continue;
       events.push({ name: planet.name, date: entry.date, type: 'opposition', elongation: entry.elongation });
     }
   }
@@ -184,6 +201,7 @@ export async function fetchPlanetaryEvents(year: number): Promise<PlanetaryEvent
   for (const planet of INNER_PLANETS) {
     const entries = await fetchElongation(planet.id, year);
     for (const entry of findGreatestElongations(entries, planet.minElongation)) {
+      if (!entry.date.startsWith(prefix)) continue;
       events.push({
         name: planet.name,
         date: entry.date,
@@ -239,7 +257,8 @@ export async function fetchCloseApproaches(
 ): Promise<ParsedCloseApproach[]> {
   const { distMaxAu = 0.05, hMax } = options;
   const dateMin = `${year}-01-01`;
-  const dateMax = `${year}-12-31`;
+  // Date-only date-max is treated as 00:00:00 UTC by JPL CAD, so use next Jan 1 to include Dec 31.
+  const dateMax = `${year + 1}-01-01`;
   let url = `${CAD_BASE}?date-min=${dateMin}&date-max=${dateMax}&dist-max=${distMaxAu}&sort=date`;
   if (hMax !== undefined) url += `&h-max=${hMax}`;
   const res = await fetchWithRetry(url);
@@ -249,14 +268,17 @@ export async function fetchCloseApproaches(
   const fields = raw.fields;
   const idx = (name: string) => fields.indexOf(name);
 
-  return (raw.data ?? []).map((row) => ({
-    des: row[idx('des')] ?? '',
-    cd: row[idx('cd')] ?? '',
-    dist_au: parseFloat(row[idx('dist')] ?? '0'),
-    dist_ld: parseFloat(row[idx('dist')] ?? '0') * 389.17,
-    v_rel_kms: parseFloat(row[idx('v_rel')] ?? '0'),
-    h: parseFloat(row[idx('h')] ?? '0'),
-  }));
+  return (raw.data ?? []).map((row) => {
+    const rawH = row[idx('h')];
+    return {
+      des: row[idx('des')] ?? '',
+      cd: row[idx('cd')] ?? '',
+      dist_au: parseFloat(row[idx('dist')] ?? '0'),
+      dist_ld: parseFloat(row[idx('dist')] ?? '0') * 389.17,
+      v_rel_kms: parseFloat(row[idx('v_rel')] ?? '0'),
+      h: rawH == null || rawH === '' ? NaN : parseFloat(rawH),
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
