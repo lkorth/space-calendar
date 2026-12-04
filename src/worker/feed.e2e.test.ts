@@ -321,6 +321,17 @@ describe('Worker feed — events', () => {
     }
   });
 
+  it('launches go no more than one year ahead', async () => {
+    const res = await fetch(`${BASE}/feed.json?c=launches`);
+    const { events } = (await res.json()) as { events: CalendarEvent[] };
+    // LL2 filters on the target time (net), and the event starts at the window start, which is
+    // usually the same moment. Two days of slack also covers the gateway's last fetch time.
+    const horizon = new Date();
+    horizon.setUTCFullYear(horizon.getUTCFullYear() + 1);
+    const limit = horizon.getTime() + 2 * 24 * 60 * 60_000;
+    for (const e of events) expect(Date.parse(e.start), e.title).toBeLessThanOrEqual(limit);
+  });
+
   it('launches returns at least one event', async () => {
     const { res, body } = await getFeed('?c=launches');
     expect(res.status).toBe(200);
