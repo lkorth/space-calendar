@@ -32,4 +32,21 @@ describe('selectWallCalendarEvents', () => {
     expect(picked!.description).toBe('');
     expect(picked!.url).toBeUndefined();
   });
+
+  it('keeps a lunar eclipse starting late Dec 31 UTC whose greatest eclipse falls on Jan 1 of a selected year', () => {
+    // readYearEvents places a lunar eclipse on clock.dayOf(greatest), which is 2029-01-01 even in UTC,
+    // but selectWallCalendarEvents checks new Date(e.start).getUTCFullYear() (2028) and drops it.
+    const midnightEclipse: CalendarEvent = {
+      uid: 'eclipse-lunar-2029-01-01@space-calendar',
+      category: 'eclipses-lunar',
+      title: '🌕 Total Lunar Eclipse',
+      start: '2028-12-31T21:45:00Z',
+      end: '2029-01-01T03:15:00Z',
+      allDay: false,
+      description: '',
+      contactTimes: [{ label: 'Greatest eclipse', utc: '2029-01-01T00:30:00Z' }],
+    };
+    const picked = selectWallCalendarEvents([midnightEclipse], [2029, 2030]);
+    expect(picked.map((e) => e.uid)).toContain(midnightEclipse.uid);
+  });
 });

@@ -1,5 +1,15 @@
-import { describe, it, expect } from 'vitest';
-import { buildOccultationTitle, filterByYear } from './occultations.ts';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import { buildOccultationTitle, filterByYear, occultationsGenerator } from './occultations.ts';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const SAMPLE_ENTRIES = [
   {
@@ -71,5 +81,27 @@ describe('filterByYear', () => {
   it('returns all entries when all match the year', () => {
     const only2026 = SAMPLE_ENTRIES.filter((e) => e.date.startsWith('2026'));
     expect(filterByYear(only2026, 2026)).toHaveLength(2);
+  });
+});
+
+describe('occultationsGenerator', () => {
+  it('advances end to the next UTC day when reappear crosses 00:00 UTC', async () => {
+    const yaml = `
+- date: "2027-02-10"
+  target: "Spica"
+  type: "star"
+  magnitude: 1.0
+  visibility: "Europe"
+  disappear: "23:40"
+  reappear: "00:35"
+  description: "Midnight-crossing occultation."
+  url: "https://example.com"
+`;
+    vi.mocked(fs.readFileSync).mockReturnValueOnce(yaml);
+    const [event] = await occultationsGenerator.generate(2027);
+    expect(event).toBeDefined();
+    expect(event!.start).toBe('2027-02-10T23:40:00.000Z');
+    expect(event!.end).toBe('2027-02-11T00:35:00.000Z');
+    expect(new Date(event!.end).getTime()).toBeGreaterThan(new Date(event!.start).getTime());
   });
 });

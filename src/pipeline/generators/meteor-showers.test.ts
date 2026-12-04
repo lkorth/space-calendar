@@ -60,6 +60,25 @@ describe('moonPhaseOnDate', () => {
     const { illumination } = moonPhaseOnDate('2026-03-16', phases);
     expect(illumination).toBeGreaterThanOrEqual(90);
   });
+
+  it('uses New Moon time-of-day rather than truncating to 00:00 UTC', () => {
+    // New Moon at 23:55 UTC on Aug 12: at noon on Aug 12 (12h BEFORE New Moon),
+    // the Moon is still waning (isWaxing === false), not waxing.
+    const lateNewMoon: MoonPhase[] = [
+      { year: 2026, month: 7, day: 14, phase: 'New Moon', time: '09:43' },
+      { year: 2026, month: 8, day: 12, phase: 'New Moon', time: '23:55' },
+    ];
+    const { isWaxing } = moonPhaseOnDate('2026-08-12', lateNewMoon);
+    expect(isWaxing).toBe(false);
+  });
+
+  it('wraps lunar phase past one synodic cycle after the last New Moon instead of clamping to 1', () => {
+    // 30.5 days after a Dec 1 00:00 New Moon is ~1 day into the NEXT waxing cycle (~1% waxing),
+    // not clamped at fraction = 1 (isWaxing = false).
+    const phases: MoonPhase[] = [newMoon(2026, 12, 1)];
+    const { isWaxing } = moonPhaseOnDate('2026-12-31', phases);
+    expect(isWaxing).toBe(true);
+  });
 });
 
 describe('moonViewingNote', () => {

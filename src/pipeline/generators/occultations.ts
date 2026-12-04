@@ -26,9 +26,13 @@ export const occultationsGenerator: Generator = {
       .filter((e) => e.date.startsWith(String(year)))
       .map((e) => {
         const startDt = new Date(`${e.date}T${e.disappear}:00Z`);
-        const endDt = e.reappear
-          ? new Date(`${e.date}T${e.reappear}:00Z`)
-          : new Date(startDt.getTime() + 60 * 60 * 1000); // default 1-hour window
+        let endDt: Date;
+        if (e.reappear) {
+          endDt = new Date(`${e.date}T${e.reappear}:00Z`);
+          if (endDt <= startDt) endDt.setUTCDate(endDt.getUTCDate() + 1);
+        } else {
+          endDt = new Date(startDt.getTime() + 60 * 60 * 1000); // default 1-hour window
+        }
 
         const targetLabel = e.type === 'planet' ? e.target : `the star ${e.target}`;
         const title =

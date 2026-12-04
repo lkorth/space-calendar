@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { isNotableApproach } from './asteroids.ts';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { isNotableApproach, asteroidsGenerator } from './asteroids.ts';
 import type { ParsedCloseApproach } from '../clients/jpl.ts';
 
 function approach(dist_ld: number, h: number): ParsedCloseApproach {
@@ -49,5 +49,33 @@ describe('isNotableApproach', () => {
     it('includes objects exactly at 1 LD boundary with sub-lunar H cutoff', () => {
       expect(isNotableApproach(approach(1.0, 26))).toBe(true);
     });
+  });
+});
+
+describe('asteroidsGenerator', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sorts close approaches chronologically rather than alphabetically by month abbreviation', async () => {
+    // a.cd is "YYYY-Mon-DD HH:MM"; sorting by a.cd.localeCompare(b.cd) puts Apr and Aug before Feb.
+    const cadBody = JSON.stringify({
+      signature: { source: 'NASA/JPL CAD', version: '1.5' },
+      count: '3',
+      fields: ['des', 'cd', 'dist', 'dist_min', 'v_rel', 'h'],
+      data: [
+        ['2026 A', '2026-Apr-14 16:15', '0.01', '0.01', '10', '20'],
+        ['2026 B', '2026-Feb-16 08:00', '0.01', '0.01', '10', '20'],
+        ['2026 C', '2026-Aug-10 12:00', '0.01', '0.01', '10', '20'],
+      ],
+    });
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(new Response(cadBody, { status: 200 }))));
+
+    const events = await asteroidsGenerator.generate(2026);
+    expect(events.map((e) => e.start)).toEqual([
+      '2026-02-16T08:00:00.000Z',
+      '2026-04-14T16:15:00.000Z',
+      '2026-08-10T12:00:00.000Z',
+    ]);
   });
 });

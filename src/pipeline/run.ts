@@ -50,10 +50,18 @@ function parseArgs(): { schedule?: string; generator?: string; year?: number } {
     return i !== -1 ? args[i + 1] : undefined;
   };
   const yearStr = get('--year');
+  let year: number | undefined;
+  if (yearStr !== undefined) {
+    if (!/^\d{4}$/.test(yearStr)) {
+      console.error(`Invalid --year value: ${yearStr}`);
+      process.exit(1);
+    }
+    year = parseInt(yearStr, 10);
+  }
   return {
     schedule: get('--schedule'),
     generator: get('--generator'),
-    year: yearStr !== undefined ? parseInt(yearStr, 10) : undefined,
+    year,
   };
 }
 
@@ -62,11 +70,10 @@ function parseArgs(): { schedule?: string; generator?: string; year?: number } {
  * Default (no --year): 6 months back through 1 year ahead (rolling window).
  * With --year N: exactly year N, no filtering.
  */
-function getWindow(year?: number): { years: number[]; dateMin?: Date; dateMax?: Date } {
+function getWindow(year?: number, today: Date = new Date()): { years: number[]; dateMin?: Date; dateMax?: Date } {
   if (year !== undefined) {
     return { years: [year] };
   }
-  const today = new Date();
   const dateMin = new Date(today);
   dateMin.setUTCMonth(dateMin.getUTCMonth() - 6);
   dateMin.setUTCHours(0, 0, 0, 0);
@@ -78,17 +85,17 @@ function getWindow(year?: number): { years: number[]; dateMin?: Date; dateMax?: 
 }
 
 /** Fetch only what the wall calendars need, one request set at a time. */
-async function generateWallCalendarEvents(): Promise<CalendarEvent[]> {
+async function generateWallCalendarEvents(today: Date): Promise<CalendarEvent[]> {
   const events: CalendarEvent[] = [];
   for (const gen of ALL_GENERATORS.filter((g) => WALL_CALENDAR_CATEGORIES.includes(g.slug))) {
-    for (const year of wallCalendarYears(new Date())) events.push(...(await gen.generate(year)));
+    for (const year of wallCalendarYears(today)) events.push(...(await gen.generate(year)));
   }
   return events;
 }
 
 /** Full calendar years for the wall calendars, from the same events as the feed. */
-function writeWallCalendarEvents(events: readonly CalendarEvent[]) {
-  const years = wallCalendarYears(new Date());
+function writeWallCalendarEvents(events: readonly CalendarEvent[], today: Date) {
+  const years = wallCalendarYears(today);
   const selected = selectWallCalendarEvents(events, years);
   const outPath = join('data', 'wall-calendar-events.json');
   writeFileSync(outPath, JSON.stringify(selected, null, 2));
@@ -97,7 +104,8 @@ function writeWallCalendarEvents(events: readonly CalendarEvent[]) {
 
 async function main() {
   mkdirSync('data', { recursive: true });
-  if (process.argv.includes('--wall-calendar')) return writeWallCalendarEvents(await generateWallCalendarEvents());
+  const today = new Date();
+  if (process.argv.includes('--wall-calendar')) return writeWallCalendarEvents(await generateWallCalendarEvents(today), today);
   const { schedule, generator, year } = parseArgs();
 
   let generators = ALL_GENERATORS;
@@ -109,7 +117,7 @@ async function main() {
     process.exit(1);
   }
 
-  const { years, dateMin, dateMax } = getWindow(year);
+  const { years, dateMin, dateMax } = getWindow(year, today);
   const windowDesc = dateMin && dateMax
     ? `${dateMin.toISOString().slice(0, 10)} to ${dateMax.toISOString().slice(0, 10)}`
     : `year=${years[0]}`;
@@ -132,7 +140,8 @@ async function main() {
       const events = dateMin && dateMax
         ? unique.filter((e) => {
             const start = new Date(e.start);
-            return start >= dateMin && start <= dateMax;
+            const end = new Date(e.end);
+            return end >= dateMin && start <= dateMax;
           })
         : unique;
 
@@ -147,7 +156,7 @@ async function main() {
 
   // Whole years of what the generators above just fetched, before the window cut them down.
   // Only a run of all the monthly generators has everything it needs.
-  if (!generator && year === undefined && schedule !== 'weekly') writeWallCalendarEvents(generated);
+  if (!generator && year === undefined && schedule !== 'weekly') writeWallCalendarEvents(generated, today);
 }
 
 main().catch((err) => {

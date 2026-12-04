@@ -7,7 +7,10 @@ export function moonPhaseOnDate(dateStr: string, phases: MoonPhase[]): { illumin
   const targetMs = new Date(dateStr + 'T12:00:00Z').getTime();
   const newMoonMs = phases
     .filter((p) => p.phase === 'New Moon')
-    .map((p) => Date.UTC(p.year, p.month - 1, p.day))
+    .map((p) => {
+      const [hh, mm] = (p.time ?? '00:00').split(':').map(Number);
+      return Date.UTC(p.year, p.month - 1, p.day, hh || 0, mm || 0);
+    })
     .sort((a, b) => a - b);
 
   let prevNewMoon: number | undefined;
@@ -34,7 +37,7 @@ export function moonPhaseOnDate(dateStr: string, phases: MoonPhase[]): { illumin
     return { illumination: 0, isWaxing: true };
   }
 
-  const fraction = Math.max(0, Math.min(1, daysSinceNew / cycleLength));
+  const fraction = ((daysSinceNew / cycleLength) % 1 + 1) % 1;
   const illumination = Math.round((1 - Math.cos(fraction * 2 * Math.PI)) / 2 * 100);
   return { illumination, isWaxing: fraction < 0.5 };
 }

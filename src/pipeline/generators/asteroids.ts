@@ -16,6 +16,22 @@ export function isNotableApproach(a: ParsedCloseApproach): boolean {
   return a.dist_ld <= LD_MAX && a.h <= H_MAX;
 }
 
+const CAD_MONTHS: Record<string, number> = {
+  Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
+  Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
+};
+
+function parseCadDate(cd: string): Date {
+  const m = /^(\d{4})-([A-Za-z]{3})-(\d{2})\s+(\d{2}):(\d{2})$/.exec(cd.trim());
+  if (m) {
+    const month = CAD_MONTHS[m[2]!];
+    if (month !== undefined) {
+      return new Date(Date.UTC(Number(m[1]), month, Number(m[3]), Number(m[4]), Number(m[5])));
+    }
+  }
+  return new Date(cd + 'Z');
+}
+
 export const asteroidsGenerator: Generator = {
   slug: 'asteroids',
   schedule: 'weekly',
@@ -37,9 +53,9 @@ export const asteroidsGenerator: Generator = {
 
     return approaches
       .filter(isNotableApproach)
-      .sort((a, b) => a.cd.localeCompare(b.cd))
-      .map((a) => {
-        const dt = new Date(a.cd + 'Z');
+      .map((a) => ({ a, dt: parseCadDate(a.cd) }))
+      .sort((x, y) => x.dt.getTime() - y.dt.getTime())
+      .map(({ a, dt }) => {
         const ldRounded = a.dist_ld.toFixed(1);
         const kmFormatted = (a.dist_au * 149_597_870.7).toLocaleString('en-US', {
           maximumFractionDigits: 0,
