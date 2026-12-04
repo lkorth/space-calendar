@@ -8,14 +8,19 @@
  */
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { drawWallCalendar, parseOptions } from '../src/shared/wall-calendar/options.ts';
+import type { CalendarEvent } from '../src/shared/models.ts';
+import { completeYears, drawWallCalendar, parseOptions } from '../src/shared/wall-calendar/options.ts';
 
 const names = ['type', 'year', 'lat', 'lon', 'tz', 'place', 'mode', 'qr', 'text', 'shape', 'events'] as const;
 const { values } = parseArgs({
   // A negative coordinate would read as another option unless it is joined to its name.
   args: process.argv.slice(2).reduce<string[]>((args, arg) => {
-    if (/^-\d/.test(arg)) args.push(`${args.pop()}=${arg}`);
-    else args.push(arg);
+    const prev = args.at(-1);
+    if (/^-(?:\d|\.\d)/.test(arg) && prev?.startsWith('--') && !prev.includes('=')) {
+      args.push(`${args.pop()}=${arg}`);
+    } else {
+      args.push(arg);
+    }
     return args;
   }, []),
   options: Object.fromEntries(names.map((name) => [name, { type: 'string' as const }])),
@@ -28,4 +33,10 @@ if ('error' in options) {
   console.error(options.error);
   process.exit(1);
 }
-process.stdout.write(drawWallCalendar(options, JSON.parse(readFileSync(events, 'utf-8'))));
+const parsedEvents = JSON.parse(readFileSync(events, 'utf-8')) as CalendarEvent[];
+const availableYears = completeYears(parsedEvents);
+if (!availableYears.includes(options.year)) {
+  console.error(`Year ${options.year} is not available in ${events} (available: ${availableYears.join(', ') || 'none'}).`);
+  process.exit(1);
+}
+process.stdout.write(drawWallCalendar(options, parsedEvents));

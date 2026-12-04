@@ -10,7 +10,7 @@ routes = [
 # Watching only its source keeps `wrangler dev` from rebuilding on its own output.
 [build]
 command = "npm run build:site"
-watch_dir = "src/shared/wall-calendar"
+watch_dir = "src/shared"
 
 # The configurator is served from the same domain as the feed. Static assets are matched
 # before the Worker runs, so page loads never invoke it — those requests are free and

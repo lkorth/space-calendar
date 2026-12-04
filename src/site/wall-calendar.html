@@ -151,6 +151,8 @@
       // Events are kept for two calendar years, so an old link outlives its data.
       notice = given.year && year !== wanted ? `${given.year} is not available, so this is ${year}.` : '';
       // A link with a place is a finished calendar: show it before the form.
+      zipLookupSeq++;
+      document.getElementById('zip').value = '';
       document.getElementById('customize').open = !(given.lat && given.lon);
       draw();
     }
@@ -190,18 +192,28 @@
     }
 
     function download(mode) {
+      if (events === null) return;
+      clearTimeout(timer);
       const parsed = options(mode);
+      if ('error' in parsed) { draw(); return; }
       const url = URL.createObjectURL(new Blob([drawWallCalendar(parsed, events)], { type: 'image/svg+xml' }));
       const link = Object.assign(document.createElement('a'), { href: url, download: fileName(parsed) });
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     }
 
+    let zipDbPromise = null;
+    let zipLookupSeq = 0;
+
     async function lookUpZip(raw) {
+      const seq = ++zipLookupSeq;
       const code = raw.replace(/\s+/g, '').toUpperCase();
       const key = /^\d/.test(code) ? code.slice(0, 5) : code.slice(0, 3);
       if (key.length < (/^\d/.test(code) ? 5 : 3)) return;
-      const entry = (await (await fetch('zip-latitudes.json')).json())[key];
+      if (!zipDbPromise) zipDbPromise = fetch('zip-latitudes.json').then((r) => r.json());
+      const db = await zipDbPromise;
+      if (seq !== zipLookupSeq) return;
+      const entry = db[key];
       if (!entry) { note.textContent = 'That postal code was not found.'; return; }
       [fields.lat.value, fields.lon.value] = entry;
       update();
@@ -215,6 +227,7 @@
       const failed = () => { note.textContent = 'Could not get your location. Enter it in the form.'; };
       if (!navigator.geolocation) return failed();
       navigator.geolocation.getCurrentPosition(({ coords }) => {
+        zipLookupSeq++;
         fields.lat.value = coords.latitude.toFixed(1);
         fields.lon.value = coords.longitude.toFixed(1);
         update();
@@ -222,8 +235,15 @@
     });
     document.getElementById('btn-print-file').addEventListener('click', () => download('print'));
     document.getElementById('btn-laser-file').addEventListener('click', () => download('laser'));
-    document.getElementById('btn-print').addEventListener('click', () => window.print());
+    document.getElementById('btn-print').addEventListener('click', () => {
+      clearTimeout(timer);
+      draw();
+      if (events !== null && !('error' in options('print'))) window.print();
+    });
     document.getElementById('btn-share').addEventListener('click', async () => {
+      clearTimeout(timer);
+      draw();
+      if (events === null || 'error' in options('print')) return;
       const url = new URL(link(), location.href).href;
       try {
         await navigator.clipboard.writeText(url);
@@ -235,7 +255,7 @@
     // A link pasted into an open page changes only the part after the #. replaceState, which
     // keeps the address current, does not fire this.
     addEventListener('hashchange', () => { if (events !== null) applyLink(location.hash); });
-    form.addEventListener('input', update);
+    form.addEventListener('input', () => { zipLookupSeq++; update(); });
     form.addEventListener('submit', (e) => e.preventDefault());
 
     note.textContent = 'Loading…';

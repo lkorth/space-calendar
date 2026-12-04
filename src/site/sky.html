@@ -169,7 +169,10 @@
         }
         html += eventHtml(event);
       }
-      document.getElementById('events').innerHTML = html || '<p class="msg">Nothing coming up here yet.</p>';
+      const emptyMsg = staticFailed
+        ? '<p class="msg">Could not load events. Reload the page to try again.</p>'
+        : '<p class="msg">Nothing coming up here yet.</p>';
+      document.getElementById('events').innerHTML = html || emptyMsg;
     }
 
     function renderFilters(place) {
@@ -232,18 +235,22 @@
     });
     document.getElementById('btn-earlier').addEventListener('click', () => { showEarlier = true; render(); });
 
+    let staticFailed = false;
+    const eventSortKey = (e) => (e.allDay ? new Date(e.start + 'T00:00:00') : new Date(e.start));
+
     renderFilters(place);
     async function load(groups) {
       const res = await fetch(feedUrl('/feed.json', place, categoriesFor(place, groups)));
       if (!res.ok) throw new Error(String(res.status));
       const { events } = await res.json();
-      allEvents = [...allEvents, ...events].sort((a, b) => new Date(a.start) - new Date(b.start));
+      allEvents = [...allEvents, ...events].sort((a, b) => eventSortKey(a) - eventSortKey(b));
       render();
     }
 
     // A slow launch or aurora service must not hold up the events on the wall calendar.
     load(GROUPS.filter((g) => !g.live)).catch(() => {
-      document.getElementById('events').innerHTML = '<p class="msg">Could not load events. Reload the page to try again.</p>';
+      staticFailed = true;
+      render();
     });
     for (const group of GROUPS.filter((g) => g.live && (place || !g.place))) load([group]).catch(() => {});
   </script>

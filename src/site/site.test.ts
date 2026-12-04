@@ -536,12 +536,102 @@ describe('configurator location', () => {
     });
 
     it('resolves US zip codes and Canadian FSAs to a location', async () => {
-      const lookupLocation = pageFunction('lookupLocation', {
-        fetch: () => Promise.resolve({ json: () => Promise.resolve(db) }),
-      });
+      let downloads = 0;
+      const fetch = () => {
+        downloads++;
+        return Promise.resolve({ json: () => Promise.resolve(db) });
+      };
+      const lookupLocation = pageFunction('lookupLocation', { fetch, _zipDbPromise: null });
       expect(await lookupLocation('43215')).toEqual({ lat: 40, lon: -83 }); // Columbus, OH
       expect(await lookupLocation('T2P 1J9')).toEqual({ lat: 51, lon: -114 }); // Calgary, AB
       expect(await lookupLocation('00000')).toBeNull();
+      // The database is downloaded once, not on every keystroke.
+      expect(downloads).toBe(1);
+    });
+
+    it('handles southern-hemisphere US zip codes (e.g. McMurdo 96599) without producing a 400 URL', async () => {
+      // Zip lookup is only offered under Northern Hemisphere, so negative-latitude US military/Antarctic
+      // zips (e.g. 96599 McMurdo [-78, 167]) must emit hemi=south and aurora-australis.
+      const lookupLocation = pageFunction('lookupLocation', {
+        fetch: () => Promise.resolve({ json: () => Promise.resolve(db) }),
+        _zipDbPromise: null,
+      });
+      const mcmurdo = (await lookupLocation('96599')) as { lat: number; lon: number };
+      expect(mcmurdo.lat).toBeLessThan(0);
+
+      for (const name of ['buildUrl', 'buildPreviewUrl']) {
+        const build = pageFunction(name, urlDeps) as (
+          cats: string[],
+          lat: number,
+          lon: number,
+          hemi: string,
+          club: null,
+        ) => string;
+        const params = new URL(build(['aurora', 'milky-way'], mcmurdo.lat, mcmurdo.lon, 'north', null)).searchParams;
+        expect(params.get('hemi'), name).toBe('south');
+        expect(params.get('c'), name).toContain('aurora-australis');
+        expect(params.get('c')?.split(','), name).not.toContain('aurora');
+      }
+    });
+  });
+
+  describe('configurator correctness edge cases', () => {
+    it('does not accept positive latitudes in Southern Hemisphere input or truncate decimals', () => {
+      // Entering "45" in #lat-input (Southern Hemisphere) currently sets globalLat = 45, producing
+      // ?c=aurora-australis&lat=45&hemi=south which the worker rejects with HTTP 400.
+      // Entering "-45.8" is truncated by parseInt to -45 instead of rounded to -46.
+      let globalLat: number | null = null;
+      let globalLon: number | null = null;
+      const src = /function onLatInput\([\s\S]*?\n    \}/.exec(html)?.[0];
+      expect(src).toBeDefined();
+      const run = new Function(
+        'value',
+        'update',
+        `let globalLat = null, globalLon = null; ${src}; onLatInput(value); return globalLat;`,
+      );
+      expect(run('45', () => {})).toBeLessThanOrEqual(0);
+      expect(run('-45.8', () => {})).toBe(-46);
+      void globalLat;
+      void globalLon;
+    });
+
+    it('keeps ongoing all-day and multi-day events in the preview', () => {
+      // At 2026-06-09T01:00:00Z (June 8, 6 PM PDT), an all-day event on 2026-06-09..2026-06-10
+      // has not even ended (or started locally), yet new Date("2026-06-09") < now drops it.
+      const parts = [
+        /const PREVIEW_MAX_EVENTS = \d+;/,
+        /const PREVIEW_MAX_MONTHS = \d+;/,
+        /function previewMonthKey\([\s\S]*?\n    \}/,
+        /function selectPreviewEvents\([\s\S]*?\n    \}/,
+      ].map((re) => re.exec(html)![0]);
+      const fn = new Function(
+        'events',
+        'now',
+        'detectedTZ',
+        `${parts.join('\n')}; return selectPreviewEvents(events, now);`,
+      );
+      const picked = fn(
+        [
+          { start: '2026-06-09', end: '2026-06-10', allDay: true },
+          { start: '2026-06-01', end: '2026-06-20', allDay: true },
+        ],
+        new Date('2026-06-09T01:00:00Z'),
+        'America/Los_Angeles',
+      ) as Array<{ start: string }>;
+      expect(picked.map((e) => e.start)).toEqual(['2026-06-01', '2026-06-09']);
+    });
+
+    it('does not nest <select id="club-select"> inside <label for="astronomy-clubs">', () => {
+      // Nesting #clubs-section / <select> inside <label for="astronomy-clubs"> is invalid HTML5
+      // and clicking inside the section toggles the checkbox off.
+      const labelBlock = /<label for="astronomy-clubs">[\s\S]*?<\/label>/.exec(html)?.[0] ?? '';
+      expect(labelBlock).not.toContain('id="club-select"');
+    });
+
+    it('watches src/shared/shower-visibility.ts in wrangler.toml [build] watch_dir', () => {
+      const wrangler = readFileSync('wrangler.toml', 'utf-8');
+      // events.ts imports ../shower-visibility.ts, which is outside watch_dir = "src/shared/wall-calendar"
+      expect(wrangler).not.toMatch(/watch_dir\s*=\s*"src\/shared\/wall-calendar"/);
     });
   });
 });

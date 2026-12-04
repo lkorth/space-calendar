@@ -206,7 +206,7 @@
           <input type="text" id="zip-input" placeholder="US zip code or Canadian postal code (e.g. 80301 or T2P)" maxlength="7" oninput="onZipInput(this.value)" />
         </div>
         <div id="loc-south">
-          <input type="number" id="lat-input" placeholder="Latitude in degrees (e.g. -45 for New Zealand)" min="-90" max="90" step="1" oninput="onLatInput(this.value)" />
+          <input type="number" id="lat-input" placeholder="Latitude in degrees (e.g. -45 for New Zealand)" min="-90" max="0" step="any" oninput="onLatInput(this.value)" />
           <div class="location-note" style="margin-top:0.4rem">To find your latitude, search <a href="https://www.google.com/search?q=my+latitude" target="_blank">my latitude</a> in Google, or open Google Maps, long-press your location, and read the first number.</div>
         </div>
       </div>
@@ -266,21 +266,21 @@
           <div class="category-text">
             <div class="category-name">Local Astronomy Club Programs</div>
             <div class="category-desc">Public observing programs and events from your local astronomy club</div>
-            <div class="expandable" id="clubs-section">
-              <select id="club-select" onchange="update()">
-                <option value="">— select a club —</option>
-                <option value="aaap">Amateur Astronomers Association of Pittsburgh — Pittsburgh, PA</option>
-                <option value="caa">Cuyahoga Astronomical Association — Cleveland, OH</option>
-                <option value="jgap">John Glenn Astronomy Park — Logan, OH</option>
-                <option value="taaa">Tucson Amateur Astronomy Association — Tucson, AZ</option>
-              </select>
-              <div class="location-note" style="margin-top:0.5rem">
-                Don't see your club? <a href="https://github.com/lkorth/space-calendar/issues" target="_blank">Open an issue</a> or <a href="https://github.com/lkorth/space-calendar/pulls" target="_blank">submit a PR</a> to add it.
-              </div>
-            </div>
           </div>
           <span class="category-check"><svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7"/></svg></span>
         </label>
+        <div class="expandable" id="clubs-section" style="padding:0 1rem 0.75rem 3.25rem">
+          <select id="club-select" onchange="update()">
+            <option value="">— select a club —</option>
+            <option value="aaap">Amateur Astronomers Association of Pittsburgh — Pittsburgh, PA</option>
+            <option value="caa">Cuyahoga Astronomical Association — Cleveland, OH</option>
+            <option value="jgap">John Glenn Astronomy Park — Logan, OH</option>
+            <option value="taaa">Tucson Amateur Astronomy Association — Tucson, AZ</option>
+          </select>
+          <div class="location-note" style="margin-top:0.5rem">
+            Don't see your club? <a href="https://github.com/lkorth/space-calendar/issues" target="_blank">Open an issue</a> or <a href="https://github.com/lkorth/space-calendar/pulls" target="_blank">submit a PR</a> to add it.
+          </div>
+        </div>
       </div>
     </div>
 
@@ -387,15 +387,21 @@
     function onHemiChange(hemi) {
       document.getElementById('loc-north').classList.toggle('active', hemi === 'north');
       document.getElementById('loc-south').classList.toggle('active', hemi === 'south');
+      _zipLookupSeq++;
       globalLat = null;
       globalLon = null;
       update();
     }
 
+    let _zipDbPromise = null;
+    let _zipLookupSeq = 0;
+
     async function onZipInput(value) {
+      const seq = ++_zipLookupSeq;
       value = value.trim().toUpperCase();
       if (!value) { globalLat = null; globalLon = null; update(); return; }
       const loc = await lookupLocation(value);
+      if (seq !== _zipLookupSeq) return;
       globalLat = loc?.lat ?? null;
       globalLon = loc?.lon ?? null;
       update();
@@ -403,8 +409,8 @@
 
     async function lookupLocation(zip) {
       try {
-        const res = await fetch('zip-latitudes.json');
-        const db = await res.json();
+        if (!_zipDbPromise) _zipDbPromise = fetch('zip-latitudes.json').then((res) => res.json());
+        const db = await _zipDbPromise.catch((err) => { _zipDbPromise = null; throw err; });
         const key = zip.replace(/\s+/g, '').toUpperCase().slice(0, zip.length >= 5 && /^\d/.test(zip) ? 5 : 3);
         const entry = db[key];
         return entry ? { lat: entry[0], lon: entry[1] } : null;
@@ -412,8 +418,15 @@
     }
 
     function onLatInput(value) {
-      const parsed = parseInt(value.trim());
-      globalLat = (!isNaN(parsed) && parsed >= -90 && parsed <= 90) ? parsed : null;
+      if (typeof _zipLookupSeq !== 'undefined') _zipLookupSeq++;
+      const trimmed = value.trim();
+      const parsed = trimmed === '' ? NaN : Number(trimmed);
+      if (!Number.isFinite(parsed) || Math.abs(parsed) > 90) {
+        globalLat = null;
+      } else {
+        const rounded = Math.round(parsed);
+        globalLat = rounded > 0 ? -rounded : (rounded === 0 ? 0 : rounded);
+      }
       globalLon = null;
       update();
     }
@@ -460,7 +473,8 @@
 
     function getAuroraSlug() {
       if (!document.getElementById('aurora').checked) return null;
-      return getHemi() === 'south' ? 'aurora-australis' : 'aurora';
+      const isSouth = getHemi() === 'south' || (globalLat !== null && globalLat < 0);
+      return isSouth ? 'aurora-australis' : 'aurora';
     }
 
     function getSelectedCategories() {
@@ -474,13 +488,17 @@
 
     function buildUrl(categories, lat, lon, hemi, clubId) {
       const url = new URL('/feed.ics', WORKER_BASE);
-      url.searchParams.set('c', categories.join(','));
-      const hasAurora = categories.includes('aurora') || categories.includes('aurora-australis');
-      const hasMilkyWay = categories.includes('milky-way');
+      const isSouth = hemi === 'south' || (lat !== null && lat < 0);
+      const effectiveCategories = isSouth
+        ? categories.map(c => c === 'aurora' ? 'aurora-australis' : c)
+        : categories.map(c => c === 'aurora-australis' ? 'aurora' : c);
+      url.searchParams.set('c', effectiveCategories.join(','));
+      const hasAurora = effectiveCategories.includes('aurora') || effectiveCategories.includes('aurora-australis');
+      const hasMilkyWay = effectiveCategories.includes('milky-way');
       if ((hasAurora || hasMilkyWay) && lat !== null) url.searchParams.set('lat', lat);
       if (hasMilkyWay && lat !== null && lon !== null) url.searchParams.set('lon', lon);
-      if (hemi === 'south') url.searchParams.set('hemi', 'south');
-      if (categories.includes('astronomy-clubs') && clubId) url.searchParams.set('club', clubId);
+      if (isSouth) url.searchParams.set('hemi', 'south');
+      if (effectiveCategories.includes('astronomy-clubs') && clubId) url.searchParams.set('club', clubId);
       if (detectedTZ) url.searchParams.set('tz', detectedTZ);
       if (CAMPAIGN_SOURCE) url.searchParams.set('utm_source', CAMPAIGN_SOURCE);
       url.searchParams.set('sid', SUBSCRIBER_ID);
@@ -490,9 +508,7 @@
     function update() {
       const messierVisible = shouldShowMessier();
       const messierRow = document.getElementById('deep-sky-row');
-      const messierLabel = document.getElementById('deep-sky-label');
       messierRow.style.display = messierVisible ? '' : 'none';
-      messierLabel.style.display = messierVisible ? '' : 'none';
       if (!messierVisible && document.getElementById('deep-sky').checked) {
         document.getElementById('deep-sky').checked = false;
       }
@@ -626,13 +642,17 @@
 
     function buildPreviewUrl(categories, lat, lon, hemi, clubId) {
       const url = new URL('/feed.json', WORKER_BASE);
-      url.searchParams.set('c', categories.join(','));
-      const hasAurora = categories.includes('aurora') || categories.includes('aurora-australis');
-      const hasMilkyWay = categories.includes('milky-way');
+      const isSouth = hemi === 'south' || (lat !== null && lat < 0);
+      const effectiveCategories = isSouth
+        ? categories.map(c => c === 'aurora' ? 'aurora-australis' : c)
+        : categories.map(c => c === 'aurora-australis' ? 'aurora' : c);
+      url.searchParams.set('c', effectiveCategories.join(','));
+      const hasAurora = effectiveCategories.includes('aurora') || effectiveCategories.includes('aurora-australis');
+      const hasMilkyWay = effectiveCategories.includes('milky-way');
       if ((hasAurora || hasMilkyWay) && lat !== null) url.searchParams.set('lat', lat);
       if (hasMilkyWay && lat !== null && lon !== null) url.searchParams.set('lon', lon);
-      if (hemi === 'south') url.searchParams.set('hemi', 'south');
-      if (categories.includes('astronomy-clubs') && clubId) url.searchParams.set('club', clubId);
+      if (isSouth) url.searchParams.set('hemi', 'south');
+      if (effectiveCategories.includes('astronomy-clubs') && clubId) url.searchParams.set('club', clubId);
       if (detectedTZ) url.searchParams.set('tz', detectedTZ);
       return url.toString();
     }
@@ -680,10 +700,26 @@
     // coming up empty because its next event is five months out.
     // Relies on the feed being ordered by start, which the worker guarantees.
     function selectPreviewEvents(events, now) {
+      const ordered = [...events].sort((a, b) => {
+        const sa = a.allDay ? new Date(a.start + 'T00:00:00') : new Date(a.start);
+        const sb = b.allDay ? new Date(b.start + 'T00:00:00') : new Date(b.start);
+        return sa - sb;
+      });
       const months = [];
       const picked = [];
-      for (const event of events) {
-        if (new Date(event.start) < now) continue;
+      for (const event of ordered) {
+        let end;
+        if (event.allDay) {
+          if (event.end) {
+            end = new Date(event.end + 'T00:00:00');
+          } else {
+            end = new Date(event.start + 'T00:00:00');
+            end.setDate(end.getDate() + 1);
+          }
+        } else {
+          end = new Date(event.end || event.start);
+        }
+        if (end < now) continue;
         const key = previewMonthKey(event);
         if (!months.includes(key)) {
           if (months.length === PREVIEW_MAX_MONTHS) break;
