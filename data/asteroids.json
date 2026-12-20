@@ -1,25 +1,5 @@
 [
   {
-    "uid": "asteroid-2026-ls1-2026-06-13T06:48:00.000Z@space-calendar",
-    "title": "🪨 Asteroid 2026 LS1 — Close Earth Flyby",
-    "start": "2026-06-13T06:48:00.000Z",
-    "end": "2026-06-13T06:48:00.000Z",
-    "allDay": false,
-    "description": "Asteroid 2026 LS1 makes its closest approach to Earth, passing at 0.5 lunar distances (179,050 km) — passing inside the Moon's orbit. There is no impact risk.\n\nThe asteroid has an absolute magnitude (H) of 26.4, suggesting a diameter of roughly 19 m and a flyby velocity of 8.3 km/s relative to Earth. Passing inside the Moon's orbit, this is close enough that CNEOS catalogs the approach to keep Earth's near-Earth object database current and orbital solutions well-constrained.",
-    "url": "https://cneos.jpl.nasa.gov/ca/",
-    "category": "asteroids"
-  },
-  {
-    "uid": "asteroid-2026-mb1-2026-06-18T20:56:00.000Z@space-calendar",
-    "title": "🪨 Asteroid 2026 MB1 — Close Earth Flyby",
-    "start": "2026-06-18T20:56:00.000Z",
-    "end": "2026-06-18T20:56:00.000Z",
-    "allDay": false,
-    "description": "Asteroid 2026 MB1 makes its closest approach to Earth, passing at 0.8 lunar distances (308,218 km) — passing inside the Moon's orbit. There is no impact risk.\n\nThe asteroid has an absolute magnitude (H) of 26.5, suggesting a diameter of roughly 18 m and a flyby velocity of 9.1 km/s relative to Earth. Passing inside the Moon's orbit, this is close enough that CNEOS catalogs the approach to keep Earth's near-Earth object database current and orbital solutions well-constrained.",
-    "url": "https://cneos.jpl.nasa.gov/ca/",
-    "category": "asteroids"
-  },
-  {
     "uid": "asteroid-152637-2026-06-27T11:16:00.000Z@space-calendar",
     "title": "🪨 Asteroid 152637 — Close Earth Flyby",
     "start": "2026-06-27T11:16:00.000Z",
@@ -95,7 +75,7 @@
     "start": "2026-11-07T11:04:00.000Z",
     "end": "2026-11-07T11:04:00.000Z",
     "allDay": false,
-    "description": "Asteroid 2026 VY8 makes its closest approach to Earth, passing at 0.3 lunar distances (126,123 km) — passing inside the Moon's orbit. There is no impact risk.\n\nThe asteroid has an absolute magnitude (H) of 25.7, suggesting a diameter of roughly 25 m and a flyby velocity of 19.5 km/s relative to Earth. Passing inside the Moon's orbit, this is close enough that CNEOS catalogs the approach to keep Earth's near-Earth object database current and orbital solutions well-constrained.",
+    "description": "Asteroid 2026 VY8 makes its closest approach to Earth, passing at 0.3 lunar distances (125,957 km) — passing inside the Moon's orbit. There is no impact risk.\n\nThe asteroid has an absolute magnitude (H) of 25.7, suggesting a diameter of roughly 26 m and a flyby velocity of 19.5 km/s relative to Earth. Passing inside the Moon's orbit, this is close enough that CNEOS catalogs the approach to keep Earth's near-Earth object database current and orbital solutions well-constrained.",
     "url": "https://cneos.jpl.nasa.gov/ca/",
     "category": "asteroids"
   },
